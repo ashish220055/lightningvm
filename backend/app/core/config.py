@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     jwt_access_token_expire_minutes: int = Field(default=15, ge=1)
     jwt_refresh_token_expire_days: int = Field(default=7, ge=1)
     api_key_pepper: SecretStr = SecretStr("replace-with-local-dev-api-key-pepper")
+    auth_rate_limit_per_minute: int = Field(default=20, ge=1)
+    api_rate_limit_per_minute: int = Field(default=120, ge=1)
 
     # Compute runtime & Host Agent
     vm_runtime: Literal["mock", "firecracker"] = "mock"
@@ -55,6 +57,7 @@ class Settings(BaseSettings):
 
     # Quotas & Execution guardrails
     default_user_max_concurrent_vms: int = Field(default=2, ge=1)
+    min_vm_ttl_seconds: int = Field(default=30, ge=10)
     default_vm_ttl_seconds: int = Field(default=600, ge=30)
     max_vm_ttl_seconds: int = Field(default=3600, ge=60)
     max_execution_command_bytes: int = Field(default=16384, ge=64)
