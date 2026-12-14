@@ -1,5 +1,6 @@
 """FastAPI application entrypoint for the LightningVM Control Plane."""
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -12,17 +13,34 @@ from app.core.config import Settings, get_settings
 from app.core.exceptions import RequestContextMiddleware, register_exception_handlers
 from app.core.logging import configure_logging
 from app.db.session import create_engine_and_sessionmaker
+from app.integrations.mock_runtime import MockRuntimeAdapter
 from app.integrations.redis import create_redis_client
+from app.integrations.vm_runtime import VMRuntimeAdapter
 from app.modules.api_keys.router import router as api_keys_router
 from app.modules.auth.router import router as auth_router
 from app.modules.metrics.router import router as metrics_router
 from app.modules.metrics.service import CONTROL_PLANE_BUILD_INFO
 from app.modules.users.router import router as users_router
+from app.modules.vm_images.router import router as vm_images_router
+from app.modules.vm_profiles.router import router as vm_profiles_router
+from app.modules.vms.router import router as vms_router
 
 logger = logging.getLogger(__name__)
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def _build_runtime_adapter(settings: Settings) -> VMRuntimeAdapter:
+    if settings.vm_runtime == "mock":
+        return MockRuntimeAdapter()
+    raise RuntimeError(
+        f"VM_RUNTIME='{settings.vm_runtime}' requires Host Agent integration (Milestones 4-6)"
+    )
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    runtime_adapter: VMRuntimeAdapter | None = None,
+) -> FastAPI:
     """Create and configure the LightningVM FastAPI application."""
     resolved_settings = settings or get_settings()
     configure_logging(resolved_settings.log_level)
@@ -32,27 +50,37 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app_instance.state.settings = resolved_settings
         engine, session_factory = create_engine_and_sessionmaker(resolved_settings)
         redis_client = create_redis_client(resolved_settings.redis_url)
+        runtime = runtime_adapter or _build_runtime_adapter(resolved_settings)
+        background_tasks: set[asyncio.Task[None]] = set()
 
         app_instance.state.db_engine = engine
         app_instance.state.db_session_factory = session_factory
         app_instance.state.redis = redis_client
+        app_instance.state.vm_runtime = runtime
+        app_instance.state.background_tasks = background_tasks
 
         CONTROL_PLANE_BUILD_INFO.labels(
             environment=resolved_settings.environment,
-            vm_runtime=resolved_settings.vm_runtime,
+            vm_runtime=runtime.runtime_name,
         ).set(1)
 
         logger.info(
             "control_plane_started",
             extra={
                 "environment": resolved_settings.environment,
-                "vm_runtime": resolved_settings.vm_runtime,
+                "vm_runtime": runtime.runtime_name,
+                "is_simulated": runtime.is_simulated,
                 "api_prefix": resolved_settings.api_prefix,
             },
         )
         try:
             yield
         finally:
+            if background_tasks:
+                pending = list(background_tasks)
+                for task in pending:
+                    task.cancel()
+                await asyncio.gather(*pending, return_exceptions=True)
             await redis_client.aclose()
             await engine.dispose()
             logger.info("control_plane_stopped")
@@ -80,11 +108,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(health_router)
     application.include_router(metrics_router)
 
-    # Versioned business API router (populated in Milestones 2-6)
+    # Versioned business API router
     api_v1_router = APIRouter(prefix=resolved_settings.api_prefix)
     api_v1_router.include_router(auth_router)
     api_v1_router.include_router(users_router)
     api_v1_router.include_router(api_keys_router)
+    api_v1_router.include_router(vm_profiles_router)
+    api_v1_router.include_router(vm_images_router)
+    api_v1_router.include_router(vms_router)
     application.include_router(api_v1_router)
 
     return application

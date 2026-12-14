@@ -1,4 +1,4 @@
-"""Prometheus metrics registry and HTTP metrics definitions."""
+"""Prometheus metrics registry and control-plane metric definitions."""
 
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
 
@@ -22,5 +22,26 @@ CONTROL_PLANE_BUILD_INFO = Gauge(
     "lightningvm_control_plane_info",
     "Static control-plane runtime metadata (no sensitive values)",
     labelnames=("environment", "vm_runtime"),
+    registry=METRICS_REGISTRY,
+)
+
+VM_CREATE_REQUESTS_TOTAL = Counter(
+    "lightningvm_vm_create_requests_total",
+    "Total VM creation requests by profile and outcome",
+    labelnames=("profile", "outcome"),
+    registry=METRICS_REGISTRY,
+)
+
+VM_TRANSITIONS_TOTAL = Counter(
+    "lightningvm_vm_transitions_total",
+    "Total VM lifecycle state transitions",
+    labelnames=("from_status", "to_status"),
+    registry=METRICS_REGISTRY,
+)
+
+VM_PROVISIONING_DURATION = Histogram(
+    "lightningvm_vm_provisioning_duration_seconds",
+    "Elapsed seconds from VM acceptance to ready state",
+    labelnames=("runtime_mode",),
     registry=METRICS_REGISTRY,
 )
