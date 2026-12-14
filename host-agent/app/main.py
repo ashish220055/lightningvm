@@ -20,6 +20,15 @@ from app.metrics import AGENT_METRICS_REGISTRY
 _bearer = HTTPBearer(auto_error=False)
 
 
+class AgentExecuteRequest(BaseModel):
+    """Control Plane command to execute a bounded script inside a microVM."""
+
+    execution_id: str = Field(min_length=1, max_length=64)
+    command: str = Field(min_length=1, max_length=65536)
+    timeout_seconds: int = Field(default=10, ge=1, le=300)
+    max_output_bytes: int = Field(default=65536, ge=256, le=262144)
+
+
 class AgentCreateVmRequest(BaseModel):
     """Control Plane command to boot a microVM on this host."""
 
@@ -147,6 +156,37 @@ def create_agent_app(settings: HostAgentSettings | None = None) -> FastAPI:
     async def delete_vm(host_vm_id: str, request: Request) -> dict[str, object]:
         cleaned = await request.app.state.manager.stop_vm(host_vm_id)
         return {"host_vm_id": host_vm_id, "cleaned_up": cleaned}
+
+    @app_instance.post(
+        "/vms/{host_vm_id}/executions",
+        dependencies=[Depends(_verify_agent_auth)],
+    )
+    async def execute_in_vm(
+        host_vm_id: str,
+        payload: AgentExecuteRequest,
+        request: Request,
+    ) -> dict[str, object]:
+        return await request.app.state.manager.execute_command(
+            host_vm_id,
+            execution_id=payload.execution_id,
+            command=payload.command,
+            timeout_seconds=payload.timeout_seconds,
+            max_output_bytes=payload.max_output_bytes,
+        )
+
+    @app_instance.post(
+        "/vms/{host_vm_id}/executions/{execution_id}/cancel",
+        dependencies=[Depends(_verify_agent_auth)],
+    )
+    async def cancel_in_vm(
+        host_vm_id: str,
+        execution_id: str,
+        request: Request,
+    ) -> dict[str, object]:
+        return await request.app.state.manager.cancel_execution(
+            host_vm_id,
+            execution_id=execution_id,
+        )
 
     return app_instance
 

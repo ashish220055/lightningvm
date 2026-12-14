@@ -122,14 +122,39 @@ Terminates the Firecracker process (`SIGTERM` → `SIGKILL` fallback), removes A
 }
 ```
 
+### `POST /vms/{host_vm_id}/executions` (authenticated)
+Forwards a bounded command execution request to the guest agent over `<workspace>/vsock.sock`:
+```json
+{
+  "execution_id": "uuid",
+  "command": "python3 -c \"print(1 + 1)\"",
+  "timeout_seconds": 10,
+  "max_output_bytes": 65536
+}
+```
+Response (`200 OK`):
+```json
+{
+  "status": "succeeded",
+  "exit_code": 0,
+  "stdout": "2\n",
+  "stderr": "",
+  "duration_ms": 18,
+  "truncated": false
+}
+```
+
+### `POST /vms/{host_vm_id}/executions/{execution_id}/cancel` (authenticated)
+Requests immediate process-group cancellation of an in-flight guest execution over vsock.
+
 ---
 
-## 4. Guest Readiness Protocol (`AF_VSOCK` Port `5050`)
+## 4. Guest Readiness & Execution Protocol (`AF_VSOCK` Port `5050`)
 
 Inside each microVM, `guest_agent.py` listens on `AF_VSOCK` (`VMADDR_CID_ANY`, port `5050`).
 From the host, the Host Agent connects to Firecracker's Unix domain vsock socket (`<workspace>/vsock.sock`) and performs Firecracker's standard host-initiated vsock handshake:
 1. Host sends `CONNECT 5050\n` and reads `OK <port>\n`.
-2. Host sends JSON line: `{"type": "ping"}\n`.
-3. Guest responds with JSON line: `{"status": "ready", "agent_version": "0.1.0"}\n`.
-
-*(Milestone 5 extends this exact JSON-line vsock protocol with bounded command execution.)*
+2. Host sends one bounded JSON line:
+   - Readiness ping: `{"type": "ping"}\n` → `{"status": "ready", "agent_version": "0.2.0"}\n`.
+   - Command execution: `{"type": "exec", "execution_id": "...", "command": "...", "timeout_seconds": 10, "max_output_bytes": 65536}\n` → `{"status": "succeeded"|"failed"|"timed_out"|"cancelled", "exit_code": 0, "stdout": "...", "stderr": "...", "duration_ms": 18, "truncated": false}\n`.
+   - Cancellation: `{"type": "cancel", "execution_id": "..."}\n` → `{"status": "cancelled"|"not_found", "found": true|false}\n`.

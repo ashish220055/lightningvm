@@ -22,3 +22,10 @@ HOST_AGENT_VM_BOOT_DURATION = Histogram(
     "Firecracker process launch to guest vsock readiness duration in seconds",
     registry=AGENT_METRICS_REGISTRY,
 )
+
+HOST_AGENT_EXECUTIONS_TOTAL = Counter(
+    "lightningvm_host_agent_executions_total",
+    "Total guest command executions handled by this Host Agent",
+    labelnames=("outcome",),
+    registry=AGENT_METRICS_REGISTRY,
+)

@@ -16,6 +16,7 @@ from typing import Any
 
 from app.config import HostAgentSettings
 from app.metrics import (
+    HOST_AGENT_EXECUTIONS_TOTAL,
     HOST_AGENT_RUNNING_VMS,
     HOST_AGENT_VM_BOOT_DURATION,
     HOST_AGENT_VM_STARTS_TOTAL,
@@ -59,6 +60,13 @@ def _validate_safe_host_vm_id(host_vm_id: str) -> str:
             status_code=400,
         )
     return host_vm_id
+
+
+def _truncate_utf8(text: str, max_bytes: int) -> str:
+    encoded = text.encode("utf-8")
+    if len(encoded) <= max_bytes:
+        return text
+    return encoded[:max_bytes].decode("utf-8", errors="ignore")
 
 
 def _resolve_within(base_dir: Path, relative_path: str) -> Path:
@@ -198,31 +206,65 @@ class FirecrackerManager:
             },
         }
 
-    async def _probe_vsock_ready(self, vsock_path: Path) -> bool:
-        """Execute a single Firecracker vsock CONNECT + ping handshake."""
+    async def _vsock_request(
+        self,
+        vsock_path: Path,
+        payload: dict[str, Any],
+        *,
+        read_timeout: float = 5.0,
+    ) -> dict[str, Any]:
+        """Execute a Firecracker vsock CONNECT + single JSON-line request/response."""
         writer: asyncio.StreamWriter | None = None
         try:
             reader, writer = await asyncio.wait_for(
                 asyncio.open_unix_connection(str(vsock_path)),
-                timeout=1.0,
+                timeout=2.0,
             )
             writer.write(f"CONNECT {self._settings.guest_vsock_port}\n".encode("ascii"))
             await writer.drain()
 
-            ok_line = await asyncio.wait_for(reader.readline(), timeout=1.0)
+            ok_line = await asyncio.wait_for(reader.readline(), timeout=2.0)
             if not ok_line.startswith(b"OK "):
-                return False
+                raise AgentOperationError(
+                    code="GUEST_AGENT_UNAVAILABLE",
+                    message="Guest vsock channel rejected connection",
+                    status_code=503,
+                )
 
-            writer.write(b'{"type":"ping"}\n')
+            encoded = (json.dumps(payload) + "\n").encode("utf-8")
+            if len(encoded) > 24576:
+                raise AgentOperationError(
+                    code="PAYLOAD_TOO_LARGE",
+                    message="Execution payload exceeds vsock protocol limit",
+                    status_code=413,
+                )
+
+            writer.write(encoded)
             await writer.drain()
 
-            resp_line = await asyncio.wait_for(reader.readline(), timeout=1.0)
+            resp_line = await asyncio.wait_for(reader.readline(), timeout=read_timeout)
             if not resp_line:
-                return False
+                raise AgentOperationError(
+                    code="GUEST_AGENT_UNAVAILABLE",
+                    message="Guest agent closed connection unexpectedly",
+                    status_code=503,
+                )
             data = json.loads(resp_line.decode("utf-8"))
-            return data.get("status") == "ready"
-        except Exception:
-            return False
+            if not isinstance(data, dict):
+                raise AgentOperationError(
+                    code="GUEST_AGENT_PROTOCOL_ERROR",
+                    message="Invalid response from guest agent",
+                    status_code=502,
+                )
+            return data
+        except AgentOperationError:
+            raise
+        except Exception as exc:
+            raise AgentOperationError(
+                code="GUEST_AGENT_UNAVAILABLE",
+                message=f"Guest agent unavailable ({type(exc).__name__})",
+                status_code=503,
+            ) from exc
         finally:
             if writer is not None:
                 writer.close()
@@ -230,6 +272,14 @@ class FirecrackerManager:
                     await writer.wait_closed()
                 except Exception:
                     pass
+
+    async def _probe_vsock_ready(self, vsock_path: Path) -> bool:
+        """Execute a single Firecracker vsock CONNECT + ping handshake."""
+        try:
+            data = await self._vsock_request(vsock_path, {"type": "ping"}, read_timeout=1.0)
+            return data.get("status") == "ready"
+        except Exception:
+            return False
 
     async def _wait_for_guest_ready(
         self,
@@ -502,6 +552,96 @@ class FirecrackerManager:
             if item["host_vm_id"] == safe_id:
                 return item
         return None
+
+    async def _require_running_vm(self, host_vm_id: str) -> ManagedVm:
+        safe_id = _validate_safe_host_vm_id(host_vm_id)
+        async with self._lock:
+            managed = self._vms.get(safe_id)
+        if managed is None:
+            raise AgentOperationError("VM_NOT_FOUND", "VM not found on host", status_code=404)
+        alive = (
+            managed.process.poll() is None
+            if managed.process is not None
+            else _pid_is_firecracker(managed.pid, safe_id)
+        )
+        if not alive:
+            await self.list_active_vms()
+            raise AgentOperationError(
+                "VM_NOT_READY",
+                "VM is no longer running on host",
+                status_code=409,
+            )
+        return managed
+
+    async def execute_command(
+        self,
+        host_vm_id: str,
+        *,
+        execution_id: str,
+        command: str,
+        timeout_seconds: int,
+        max_output_bytes: int,
+    ) -> dict[str, object]:
+        """Run a bounded command inside the microVM via the vsock guest agent."""
+        managed = await self._require_running_vm(host_vm_id)
+        if len(command.encode("utf-8")) > 16384:
+            raise AgentOperationError(
+                code="PAYLOAD_TOO_LARGE",
+                message="Command exceeds maximum permitted byte size",
+                status_code=413,
+            )
+
+        data = await self._vsock_request(
+            managed.vsock_path,
+            {
+                "type": "exec",
+                "execution_id": execution_id,
+                "command": command,
+                "timeout_seconds": timeout_seconds,
+                "max_output_bytes": max_output_bytes,
+            },
+            read_timeout=float(timeout_seconds) + 5.0,
+        )
+        if data.get("status") == "error":
+            raise AgentOperationError(
+                code=str(data.get("code", "GUEST_EXECUTION_ERROR")),
+                message=str(data.get("message", "Guest agent rejected execution")),
+                status_code=400,
+            )
+
+        stdout = _truncate_utf8(str(data.get("stdout", "")), max_output_bytes)
+        stderr = _truncate_utf8(str(data.get("stderr", "")), max_output_bytes)
+        truncated = bool(data.get("truncated", False)) or (
+            stdout != data.get("stdout", "") or stderr != data.get("stderr", "")
+        )
+        exec_status = str(data.get("status", "failed"))
+        HOST_AGENT_EXECUTIONS_TOTAL.labels(outcome=exec_status).inc()
+        return {
+            "status": exec_status,
+            "exit_code": data.get("exit_code"),
+            "stdout": stdout,
+            "stderr": stderr,
+            "duration_ms": int(data.get("duration_ms", 0)),
+            "truncated": truncated,
+        }
+
+    async def cancel_execution(
+        self,
+        host_vm_id: str,
+        *,
+        execution_id: str,
+    ) -> dict[str, object]:
+        """Send an execution cancellation request to the guest agent over vsock."""
+        managed = await self._require_running_vm(host_vm_id)
+        data = await self._vsock_request(
+            managed.vsock_path,
+            {"type": "cancel", "execution_id": execution_id},
+            read_timeout=5.0,
+        )
+        return {
+            "status": str(data.get("status", "not_found")),
+            "found": bool(data.get("found", False)),
+        }
 
     async def reconcile_on_startup(self) -> list[str]:
         """Scan workspaces after agent restart, adopt live Firecracker VMs, clean orphans."""
