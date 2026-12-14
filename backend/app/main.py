@@ -13,11 +13,14 @@ from app.core.config import Settings, get_settings
 from app.core.exceptions import RequestContextMiddleware, register_exception_handlers
 from app.core.logging import configure_logging
 from app.db.session import create_engine_and_sessionmaker
+from app.integrations.firecracker_runtime import FirecrackerRuntimeAdapter
+from app.integrations.host_agent_client import HostAgentClient
 from app.integrations.mock_runtime import MockRuntimeAdapter
 from app.integrations.redis import create_redis_client
 from app.integrations.vm_runtime import VMRuntimeAdapter
 from app.modules.api_keys.router import router as api_keys_router
 from app.modules.auth.router import router as auth_router
+from app.modules.hosts.router import router as hosts_router
 from app.modules.metrics.router import router as metrics_router
 from app.modules.metrics.service import CONTROL_PLANE_BUILD_INFO
 from app.modules.users.router import router as users_router
@@ -31,9 +34,11 @@ logger = logging.getLogger(__name__)
 def _build_runtime_adapter(settings: Settings) -> VMRuntimeAdapter:
     if settings.vm_runtime == "mock":
         return MockRuntimeAdapter()
-    raise RuntimeError(
-        f"VM_RUNTIME='{settings.vm_runtime}' requires Host Agent integration (Milestones 4-6)"
+    client = HostAgentClient(
+        base_url=settings.host_agent_url,
+        shared_token=settings.host_agent_shared_token.get_secret_value(),
     )
+    return FirecrackerRuntimeAdapter(client)
 
 
 def create_app(
@@ -104,9 +109,10 @@ def create_app(
     application.add_middleware(RequestContextMiddleware)
     register_exception_handlers(application)
 
-    # Unauthenticated root-level infrastructure routes
+    # Unauthenticated root-level infrastructure routes & private internal host routes
     application.include_router(health_router)
     application.include_router(metrics_router)
+    application.include_router(hosts_router)
 
     # Versioned business API router
     api_v1_router = APIRouter(prefix=resolved_settings.api_prefix)
