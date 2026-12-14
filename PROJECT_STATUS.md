@@ -1,6 +1,6 @@
 # LightningVM — Project Status
 
-- **Current completed milestone:** Milestone 4 — Real Firecracker host (implemented & unit-tested; live KVM boot test ready pending `kvm` group permission on WSL2)
+- **Current completed milestone:** Milestone 4 — Real Firecracker host (verified live on WSL2 `/dev/kvm`)
 - **Current project state:**
   - Control Plane (`backend/`) supports Milestone 1–3 APIs plus Milestone 4 internal Host Agent APIs (`/internal/hosts/register`, `/heartbeat`, `/reconcile`), `HostAgentClient`, and `FirecrackerRuntimeAdapter` (`VM_RUNTIME=firecracker`).
   - Host Agent (`host-agent/`), guest vsock readiness daemon (`guest-agent/src/guest_agent.py`), pinned Firecracker `v1.18.0` installer (`infra/scripts/install_firecracker.sh`), and reproducible guest image builder (`images/scripts/build_guest_image.sh`) are implemented.
@@ -16,11 +16,11 @@
 - **Database migration status:** `0002_seed_profiles_and_images` applied at `head`; `alembic check` passes.
 - **Test status:**
   - `backend`: `ruff check`, `ruff format --check`, and `pytest -v` → **98 passed**.
-  - `host-agent` (WSL2 Ubuntu 24.04): `ruff check`, `ruff format --check`, and `pytest -v -rs` → **4 passed** (fake Firecracker subprocess + Unix socket vsock handshake + crash cleanup + startup reconciliation), **1 skipped** (`test_real_firecracker_boot_readiness_and_repeated_cleanup` skipped because user `ashis` is not yet in the `kvm` group for `/dev/kvm` and `/dev/vhost-vsock`).
-- **Current Git branch and latest commit:** Branch `main` (merged from `feat/milestone-4-firecracker-host`); see `git log -n 6`.
+  - `host-agent` (WSL2 Ubuntu 24.04): `ruff check`, `ruff format --check`, and `pytest -v -rs` → **5 passed in 4.76s** (4 unit/fake-process tests + `test_real_firecracker_boot_readiness_and_repeated_cleanup` booting 3 real Firecracker `v1.18.0` microVMs over `/dev/kvm` and `/dev/vhost-vsock`).
+- **Current Git branch and latest commit:** Branch `main`; see `git log -n 6`.
 - **Known bugs and blockers:**
-  - Live `/dev/kvm` Firecracker test (`host-agent/tests/test_firecracker_kvm.py`) has not been executed yet because `/dev/kvm` and `/dev/vhost-vsock` are `crw-rw---- root:kvm` and WSL user `ashis` needs `sudo usermod -aG kvm $USER` + `wsl --shutdown`.
-- **Exact next milestone:** Verify live `/dev/kvm` Firecracker boot in WSL2 (after `kvm` group access), then **Milestone 5 — Guest execution** (`POST /api/v1/vms/{vm_id}/executions`, `GET /api/v1/executions/{id}`, `POST /api/v1/executions/{id}/cancel`, extending `guest_agent.py` vsock protocol with bounded command execution, timeouts, cancellation, and output truncation).
+  - None blocking local development; Control Plane execution APIs (`POST /api/v1/vms/{id}/executions`) and multi-host scheduling arrive in Milestones 5 and 6.
+- **Exact next milestone:** **Milestone 5 — Guest execution** (`POST /api/v1/vms/{vm_id}/executions`, `GET /api/v1/executions/{id}`, `POST /api/v1/executions/{id}/cancel`, extending `guest_agent.py` vsock protocol with bounded command execution, timeouts, cancellation, and output truncation).
 - **Instructions for resuming work:**
   1. Read `ANTIGRAVITY_INSTRUCTIONS.md`, `architecture.md`, `database_design.md`, `implementation_plan.md`, `PROJECT_STATUS.md`, and `docs/DEVELOPMENT_LOG.md`.
   2. Verify `/dev/kvm` live test status (`pytest -m kvm -v` in WSL2 `host-agent/`).

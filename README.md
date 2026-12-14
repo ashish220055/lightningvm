@@ -2,7 +2,7 @@
 
 On-demand isolated Linux microVM provisioning and bounded code-execution platform built with **FastAPI**, **PostgreSQL**, **Redis**, **React**, and **Firecracker**.
 
-> **Current Status:** **Milestone 4 (Real Firecracker Host & Host Agent)** implemented and unit-tested. Includes Ubuntu 24.04 KVM setup runbook, SHA-256 verified Firecracker `v1.18.0` installer, reproducible `vmlinux-6.1.155` + `python-slim-v1.ext4` image builder with `AF_VSOCK` guest readiness daemon, `host-agent/` service + systemd unit, Control Plane `/internal/hosts/*` APIs, and `FirecrackerRuntimeAdapter`. Live `/dev/kvm` boot tests are included (`host-agent/tests/test_firecracker_kvm.py`) and ready to run once the WSL/Linux user is added to the `kvm` group.
+> **Current Status:** **Milestone 4 (Real Firecracker Host & Host Agent)** complete and **verified live on WSL2 `/dev/kvm`**. Includes Ubuntu 24.04 KVM setup runbook, SHA-256 verified Firecracker `v1.18.0` installer, reproducible `vmlinux-6.1.155` + `python-slim-v1.ext4` image builder with `AF_VSOCK` guest readiness daemon, `host-agent/` service + systemd unit, Control Plane `/internal/hosts/*` APIs, and `FirecrackerRuntimeAdapter`. Guest command execution over `vsock` arrives in Milestone 5.
 
 ---
 
@@ -113,7 +113,7 @@ Commit after coherent, verified units of work using clear prefixes (`docs:`, `ch
 | 1 | Local control-plane foundation (FastAPI, Compose, DB models, Alembic) | Completed |
 | 2 | Authentication, API keys, rate limiting, and quotas | Completed |
 | 3 | VM lifecycle state machine with `MockRuntime` | Completed |
-| 4 | Real Firecracker host, images, Host Agent, guest readiness | Implemented (live KVM pending `kvm` group check) |
+| 4 | Real Firecracker host, images, Host Agent, guest readiness | Completed (verified live on `/dev/kvm`) |
 | 5 | Guest execution over vsock with bounded limits | Pending |
 | 6 | Scheduler, atomic reservations, expiry & reconciliation | Pending |
 | 7 | React frontend dashboard & WebSocket updates | Pending |

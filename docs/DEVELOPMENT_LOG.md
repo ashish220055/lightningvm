@@ -53,3 +53,4 @@ A chronological record of meaningful milestone work. Does not replace the three 
 - Verified Firecracker `v1.18.0` installation and built `vmlinux-6.1.155` + `python-slim-v1.ext4` + `manifest.json` in WSL2 Ubuntu 24.04.
 - Implemented Control Plane `/internal/hosts/{register,heartbeat,reconcile}` (`app/modules/hosts/`), `HostAgentClient`, and `FirecrackerRuntimeAdapter`.
 - Implemented `host-agent/` service (`kvm.py`, `firecracker.py`, `control_plane_client.py`, `metrics.py`, `main.py`, systemd unit) and added Control Plane tests (98 total passed) + Host Agent tests (4 passed, 1 KVM test skipped pending `kvm` group membership in WSL2).
+- Verified live `/dev/kvm` Firecracker test (`test_real_firecracker_boot_readiness_and_repeated_cleanup`) passing in WSL2 Ubuntu 24.04 (`5 passed in 4.76s`) after adding user `ashis` to the `kvm` group.
