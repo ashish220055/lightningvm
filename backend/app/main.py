@@ -13,8 +13,11 @@ from app.core.exceptions import RequestContextMiddleware, register_exception_han
 from app.core.logging import configure_logging
 from app.db.session import create_engine_and_sessionmaker
 from app.integrations.redis import create_redis_client
+from app.modules.api_keys.router import router as api_keys_router
+from app.modules.auth.router import router as auth_router
 from app.modules.metrics.router import router as metrics_router
 from app.modules.metrics.service import CONTROL_PLANE_BUILD_INFO
+from app.modules.users.router import router as users_router
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +82,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # Versioned business API router (populated in Milestones 2-6)
     api_v1_router = APIRouter(prefix=resolved_settings.api_prefix)
+    api_v1_router.include_router(auth_router)
+    api_v1_router.include_router(users_router)
+    api_v1_router.include_router(api_keys_router)
     application.include_router(api_v1_router)
 
     return application
