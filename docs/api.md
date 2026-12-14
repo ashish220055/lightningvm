@@ -1,7 +1,7 @@
 # LightningVM — API Documentation
 
-> **Status:** Milestone 3 (Infrastructure endpoints + auth/keys + VM profiles, images, and `MockRuntime` VM lifecycle live; Firecracker Host Agent, guest execution, and multi-host scheduler arrive in Milestones 4–6).
-> Normative API contract: [`implementation_plan.md` §3](../implementation_plan.md#3-api-contract).
+> **Status:** Milestone 4 (Infrastructure endpoints, auth/keys, VM lifecycle, and private `/internal/hosts/*` Host Agent APIs live; guest execution over vsock and multi-host scheduler arrive in Milestones 5–6).
+> Normative API contract: [`implementation_plan.md` §3](../implementation_plan.md#3-api-contract) and [`docs/host_agent_protocol.md`](host_agent_protocol.md).
 
 ---
 
@@ -123,7 +123,16 @@ All endpoints below accept `Authorization: Bearer <JWT_or_API_KEY>` and clearly 
 
 ---
 
-## Planned `/api/v1/` Endpoints (Milestones 4–6)
+## Milestone 4 Private Internal Endpoints (`/internal/hosts/*`)
+
+Private endpoints protected by `Authorization: Bearer <HOST_AGENT_SHARED_TOKEN>` (public user JWTs and `lvm_...` API keys are rejected). See [`docs/host_agent_protocol.md`](host_agent_protocol.md) for schemas:
+- `POST /internal/hosts/register`
+- `POST /internal/hosts/{host_id}/heartbeat`
+- `POST /internal/hosts/{host_id}/reconcile`
+
+---
+
+## Planned `/api/v1/` Endpoints (Milestones 5–6)
 
 See [`implementation_plan.md` §3.1–§3.5](../implementation_plan.md#3-api-contract) for the full endpoint contracts covering:
 - `/api/v1/auth/*`, `/api/v1/users/me`, `/api/v1/api-keys` (Milestone 2)

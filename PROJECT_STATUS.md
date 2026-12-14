@@ -1,24 +1,27 @@
 # LightningVM — Project Status
 
-- **Current completed milestone:** Milestone 3 — VM lifecycle using a mock runtime
-- **Current project state:** Full local Control Plane lifecycle works end-to-end against PostgreSQL 16, Redis 7, and the simulated `MockRuntimeAdapter` (`VM_RUNTIME=mock`). Real Firecracker/KVM Host Agent and vsock guest execution are not yet implemented (scheduled for Milestones 4–5).
+- **Current completed milestone:** Milestone 4 — Real Firecracker host (implemented & unit-tested; live KVM boot test ready pending `kvm` group permission on WSL2)
+- **Current project state:**
+  - Control Plane (`backend/`) supports Milestone 1–3 APIs plus Milestone 4 internal Host Agent APIs (`/internal/hosts/register`, `/heartbeat`, `/reconcile`), `HostAgentClient`, and `FirecrackerRuntimeAdapter` (`VM_RUNTIME=firecracker`).
+  - Host Agent (`host-agent/`), guest vsock readiness daemon (`guest-agent/src/guest_agent.py`), pinned Firecracker `v1.18.0` installer (`infra/scripts/install_firecracker.sh`), and reproducible guest image builder (`images/scripts/build_guest_image.sh`) are implemented.
+  - Inside WSL2 Ubuntu 24.04, `firecracker v1.18.0` is installed in `~/.local/bin/` and `vmlinux-6.1.155` + `python-slim-v1.ext4` + `manifest.json` are built in `~/.local/share/lightningvm/images/`.
 - **Implemented features:**
-  - Milestone 1 foundation (`infra/docker-compose.yml`, FastAPI core, SQLAlchemy 2.x async models, Alembic `0001_initial_schema`, `/health/live`, `/health/ready`, `/metrics`).
-  - Milestone 2 auth, API keys, quotas, rate limiting, and audit logs.
-  - Milestone 3 seeded catalog (`0002_seed_profiles_and_images`: `small`, `medium`, `python-slim-v1`).
-  - `GET /api/v1/vm-profiles` and `GET /api/v1/vm-images`.
-  - `VMRuntimeAdapter` abstraction + `MockRuntimeAdapter` (explicitly marked `runtime_mode: "mock"`, `is_simulated: true`).
-  - Strict VM state machine (`queued → provisioning → starting → ready → stopping → stopped`, plus `expired`/`failed`), transactional `vm_events`, `Idempotency-Key` replay and `409 IDEMPOTENCY_CONFLICT`, cursor pagination on `GET /api/v1/vms`, ownership enforcement, and failure/cleanup handling.
+  - `docs/runbooks/ubuntu-kvm-host-setup.md`, `docs/host_agent_protocol.md`, `images/README.md`.
+  - `infra/scripts/install_firecracker.sh`, `images/scripts/build_guest_image.sh`, `guest-agent/src/guest_agent.py`.
+  - `backend/app/modules/hosts/`, `backend/app/integrations/host_agent_client.py`, `backend/app/integrations/firecracker_runtime.py`.
+  - `host-agent/app/` (`config.py`, `kvm.py`, `metrics.py`, `firecracker.py`, `control_plane_client.py`, `main.py`) and `host-agent/systemd/lightningvm-host-agent.service`.
 - **Important architectural decisions:**
-  - `MockRuntimeAdapter` runs behind `VMRuntimeAdapter` so Milestone 4's `FirecrackerRuntime` / Host Agent client plugs into the exact same lifecycle interfaces without coupling business logic to Firecracker.
-  - `Idempotency-Key` payload matching compares `profile_id`, `image_id`, and `ttl_seconds` (`expires_at - requested_at`) using existing `vms` columns without adding redundant schema columns.
-- **Database migration status:** `0002_seed_profiles_and_images` applied at `head`; `alembic check` reports zero drift.
-- **Test status:** `ruff check app tests`, `ruff format --check app tests`, and `pytest -v` (95 passed, 0 warnings) all pass against live Docker PostgreSQL and Redis.
-- **Current Git branch and latest commit:** Branch `main` (merged from `feat/milestone-3-vm-lifecycle-mock`); see `git log -n 6`.
+  - Private Control Plane ↔ Host Agent routes live under `/internal/hosts/*` (separate from `/api/v1/` public APIs) and require `HOST_AGENT_SHARED_TOKEN` via constant-time Bearer check.
+  - Firecracker microVMs in v1 boot with zero host directory mounts and zero guest-to-host/guest-to-guest network interfaces, communicating solely via `AF_VSOCK` (`uds_path` inside `0700` per-VM workspace).
+- **Database migration status:** `0002_seed_profiles_and_images` applied at `head`; `alembic check` passes.
+- **Test status:**
+  - `backend`: `ruff check`, `ruff format --check`, and `pytest -v` → **98 passed**.
+  - `host-agent` (WSL2 Ubuntu 24.04): `ruff check`, `ruff format --check`, and `pytest -v -rs` → **4 passed** (fake Firecracker subprocess + Unix socket vsock handshake + crash cleanup + startup reconciliation), **1 skipped** (`test_real_firecracker_boot_readiness_and_repeated_cleanup` skipped because user `ashis` is not yet in the `kvm` group for `/dev/kvm` and `/dev/vhost-vsock`).
+- **Current Git branch and latest commit:** Branch `main` (merged from `feat/milestone-4-firecracker-host`); see `git log -n 6`.
 - **Known bugs and blockers:**
-  - Real Firecracker/KVM host not provisioned yet (Milestones 1–3 use `MockRuntimeAdapter`; Milestone 4 targets Ubuntu 24.04 + `/dev/kvm` or Host Agent development/runbooks).
-- **Exact next milestone:** Milestone 4 — Real Firecracker host (Ubuntu/KVM host setup runbook, pinned Firecracker installation, reproducible guest kernel/rootfs image build scripts, systemd-managed Python Host Agent service, host registration/heartbeat, real Firecracker create/start/stop lifecycle, guest readiness handshake, and reconciliation tests).
+  - Live `/dev/kvm` Firecracker test (`host-agent/tests/test_firecracker_kvm.py`) has not been executed yet because `/dev/kvm` and `/dev/vhost-vsock` are `crw-rw---- root:kvm` and WSL user `ashis` needs `sudo usermod -aG kvm $USER` + `wsl --shutdown`.
+- **Exact next milestone:** Verify live `/dev/kvm` Firecracker boot in WSL2 (after `kvm` group access), then **Milestone 5 — Guest execution** (`POST /api/v1/vms/{vm_id}/executions`, `GET /api/v1/executions/{id}`, `POST /api/v1/executions/{id}/cancel`, extending `guest_agent.py` vsock protocol with bounded command execution, timeouts, cancellation, and output truncation).
 - **Instructions for resuming work:**
   1. Read `ANTIGRAVITY_INSTRUCTIONS.md`, `architecture.md`, `database_design.md`, `implementation_plan.md`, `PROJECT_STATUS.md`, and `docs/DEVELOPMENT_LOG.md`.
-  2. Check `git status` and `git log -n 5`.
-  3. Inspect `implementation_plan.md` Milestone 4 and confirm whether a Linux/KVM host is available or if Milestone 4 should prepare the real `host-agent/` + `images/` + runbook + tests for local/WSL verification vs live KVM testing, and present the Milestone 4 plan before coding.
+  2. Verify `/dev/kvm` live test status (`pytest -m kvm -v` in WSL2 `host-agent/`).
+  3. Inspect `implementation_plan.md` Milestone 5 and present the Milestone 5 implementation plan before coding.

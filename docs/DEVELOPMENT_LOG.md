@@ -43,3 +43,13 @@ A chronological record of meaningful milestone work. Does not replace the three 
 - Implemented `VMRuntimeAdapter` protocol (`app/integrations/vm_runtime.py`) and clearly marked simulated `MockRuntimeAdapter` (`app/integrations/mock_runtime.py`).
 - Implemented strict VM state machine (`app/modules/vms/state_machine.py`), transactional `vm_events`, idempotent `POST /api/v1/vms` (`202` + `409 IDEMPOTENCY_CONFLICT`), cursor pagination on `GET /api/v1/vms`, `GET /api/v1/vms/{id}`, `DELETE /api/v1/vms/{id}`, `GET /api/v1/vms/{id}/events`, and VM Prometheus metrics.
 - Added 72 Milestone 3 tests across `test_vm_state_machine.py`, `test_vm_profiles_and_images.py`, and `test_vms_lifecycle.py` (95 total tests passing with 0 warnings).
+
+---
+
+## 2026-12-15 — Milestone 4: Real Firecracker Host & Host Agent
+
+- Created `docs/runbooks/ubuntu-kvm-host-setup.md` and `docs/host_agent_protocol.md`.
+- Created pinned Firecracker `v1.18.0` installer (`infra/scripts/install_firecracker.sh`), minimal `AF_VSOCK` guest readiness daemon (`guest-agent/src/guest_agent.py`), and reproducible guest image builder (`images/scripts/build_guest_image.sh`).
+- Verified Firecracker `v1.18.0` installation and built `vmlinux-6.1.155` + `python-slim-v1.ext4` + `manifest.json` in WSL2 Ubuntu 24.04.
+- Implemented Control Plane `/internal/hosts/{register,heartbeat,reconcile}` (`app/modules/hosts/`), `HostAgentClient`, and `FirecrackerRuntimeAdapter`.
+- Implemented `host-agent/` service (`kvm.py`, `firecracker.py`, `control_plane_client.py`, `metrics.py`, `main.py`, systemd unit) and added Control Plane tests (98 total passed) + Host Agent tests (4 passed, 1 KVM test skipped pending `kvm` group membership in WSL2).

@@ -7,7 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
-- **Milestone 3:** VM profiles, images, lifecycle state machine, and `MockRuntime`:
+- **Milestone 4:** Real Firecracker host, reproducible guest image, and Host Agent:
+  - `docs/runbooks/ubuntu-kvm-host-setup.md` and `docs/host_agent_protocol.md`.
+  - `infra/scripts/install_firecracker.sh` (pinned Firecracker `v1.18.0` with SHA-256 verification).
+  - `guest-agent/src/guest_agent.py` (`AF_VSOCK` port `5050` readiness server) and `images/scripts/build_guest_image.sh` (pinned `vmlinux-6.1.155` + reproducible `python-slim-v1.ext4` + `manifest.json`).
+  - Control Plane internal host routes `/internal/hosts/{register,heartbeat,reconcile}` (`app/modules/hosts/`), `HostAgentClient` (`app/integrations/host_agent_client.py`), and `FirecrackerRuntimeAdapter` (`app/integrations/firecracker_runtime.py`).
+  - `host-agent/` FastAPI service (`kvm.py`, `firecracker.py`, `control_plane_client.py`, `metrics.py`, `systemd/lightningvm-host-agent.service`).
+  - Control Plane tests (`test_hosts_and_firecracker_runtime.py`), Host Agent unit/fake-process tests (`test_host_agent.py`), live KVM test (`test_firecracker_kvm.py`), and CI job `host-agent-lint-and-test`.
+
+### Milestone 3
   - Alembic migration `0002_seed_profiles_and_images` idempotently seeding `small` / `medium` profiles and `python-slim-v1` image.
   - `GET /api/v1/vm-profiles` and `GET /api/v1/vm-images` (`app/modules/vm_profiles/`, `app/modules/vm_images/`).
   - `VMRuntimeAdapter` protocol (`app/integrations/vm_runtime.py`) and clearly labeled simulated `MockRuntimeAdapter` (`app/integrations/mock_runtime.py`).

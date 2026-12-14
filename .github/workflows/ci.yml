@@ -106,3 +106,30 @@ jobs:
       - name: Run pytest suite
         working-directory: backend
         run: pytest -v
+
+  host-agent-lint-and-test:
+    name: Host Agent Lint & Unit Tests (No KVM)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install host-agent dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e "./host-agent[dev]"
+
+      - name: Run Ruff lint and format check
+        working-directory: host-agent
+        run: |
+          ruff check app tests ../guest-agent/src
+          ruff format --check app tests ../guest-agent/src
+
+      - name: Run host-agent unit tests (non-KVM)
+        working-directory: host-agent
+        run: pytest -v -m "not kvm"
