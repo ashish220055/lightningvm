@@ -1,0 +1,48 @@
+name: LightningVM CI
+
+on:
+  push:
+    branches:
+      - main
+      - "feat/**"
+      - "fix/**"
+      - "docs/**"
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  repo-hygiene:
+    name: Repository Hygiene & Contracts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify source-of-truth documents and baseline files
+        run: |
+          for file in architecture.md database_design.md implementation_plan.md README.md .gitignore .env.example docs/adr/0000-template.md; do
+            if [ ! -f "$file" ]; then
+              echo "Missing required baseline file: $file"
+              exit 1
+            fi
+          done
+
+      - name: Ensure no .env file is committed
+        run: |
+          if git ls-files --error-unmatch .env >/dev/null 2>&1; then
+            echo "ERROR: .env must never be committed to Git"
+            exit 1
+          fi
+
+      - name: Check for unresolved merge conflict markers
+        run: |
+          if grep -rnE '^(<<<<<<<|=======|>>>>>>>)' --exclude-dir=.git .; then
+            echo "ERROR: Merge conflict markers detected"
+            exit 1
+          fi
+
+  # Future jobs added in upcoming milestones:
+  # - backend-lint-and-test (Milestone 1+): ruff, mypy/pytest against PostgreSQL & Redis services
+  # - host-agent-tests (Milestone 4+): host-agent unit tests (KVM integration runs on self-hosted KVM runner)
+  # - frontend-lint-and-build (Milestone 7+): npm ci, lint, typecheck, vite build
