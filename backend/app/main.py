@@ -20,6 +20,7 @@ from app.integrations.redis import create_redis_client
 from app.integrations.vm_runtime import VMRuntimeAdapter
 from app.modules.api_keys.router import router as api_keys_router
 from app.modules.auth.router import router as auth_router
+from app.modules.executions.router import router as executions_router
 from app.modules.hosts.router import router as hosts_router
 from app.modules.metrics.router import router as metrics_router
 from app.modules.metrics.service import CONTROL_PLANE_BUILD_INFO
@@ -122,6 +123,7 @@ def create_app(
     api_v1_router.include_router(vm_profiles_router)
     api_v1_router.include_router(vm_images_router)
     api_v1_router.include_router(vms_router)
+    api_v1_router.include_router(executions_router)
     application.include_router(api_v1_router)
 
     return application

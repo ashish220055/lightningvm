@@ -1,18 +1,24 @@
 """Simulated VM runtime adapter for local development and CI tests.
 
-IMPORTANT: MockRuntimeAdapter simulates VM lifecycle transitions in memory without
-KVM or Firecracker hardware isolation. It must NEVER be represented as real microVM
-execution.
+IMPORTANT: MockRuntimeAdapter simulates VM lifecycle transitions and bounded command
+results in memory without KVM/Firecracker isolation or host shell execution. It must
+NEVER be represented as real microVM execution.
 """
 
 import asyncio
 import logging
+import re
+import time
 from typing import Literal
 from uuid import UUID
 
 from app.integrations.vm_runtime import (
+    RuntimeCancelRequest,
+    RuntimeCancelResult,
     RuntimeCreateRequest,
     RuntimeCreateResult,
+    RuntimeExecuteRequest,
+    RuntimeExecuteResult,
     RuntimeOperationError,
     RuntimeStatusResult,
     RuntimeStopRequest,
@@ -21,6 +27,15 @@ from app.integrations.vm_runtime import (
 )
 
 logger = logging.getLogger(__name__)
+
+_SLEEP_RE = re.compile(r"sleep\s+(\d+(?:\.\d+)?)", re.IGNORECASE)
+
+
+def _truncate_utf8(text: str, max_bytes: int) -> tuple[str, bool]:
+    raw = text.encode("utf-8")
+    if len(raw) <= max_bytes:
+        return text, False
+    return raw[:max_bytes].decode("utf-8", errors="ignore"), True
 
 
 class MockRuntimeAdapter:
@@ -34,6 +49,8 @@ class MockRuntimeAdapter:
         self._active_vms: dict[str, dict[str, object]] = {}
         self._injected_failures: dict[UUID, Literal["provisioning", "starting", "stopping"]] = {}
         self._next_create_failure: Literal["provisioning", "starting"] | None = None
+        self._unavailable_guest_vms: set[UUID] = set()
+        self._cancel_events: dict[UUID, asyncio.Event] = {}
 
     @property
     def active_vm_ids(self) -> set[str]:
@@ -55,6 +72,13 @@ class MockRuntimeAdapter:
     def clear_failure(self, vm_id: UUID) -> None:
         """Remove any injected failure rule for a VM."""
         self._injected_failures.pop(vm_id, None)
+
+    def set_guest_agent_unavailable(self, vm_id: UUID, unavailable: bool = True) -> None:
+        """Simulate guest agent unreachability for execution failure tests."""
+        if unavailable:
+            self._unavailable_guest_vms.add(vm_id)
+        else:
+            self._unavailable_guest_vms.discard(vm_id)
 
     async def create_vm(
         self,
@@ -94,7 +118,6 @@ class MockRuntimeAdapter:
             await asyncio.sleep(self.step_delay_seconds)
 
         if failure_stage == "starting":
-            # Ensure failed VM leaves zero leaked resources
             self._active_vms.pop(host_vm_id, None)
             raise RuntimeOperationError(
                 code="MOCK_BOOT_FAILED",
@@ -133,6 +156,7 @@ class MockRuntimeAdapter:
             )
 
         self._active_vms.pop(host_vm_id, None)
+        self._unavailable_guest_vms.discard(request.vm_id)
         logger.info(
             "mock_runtime_vm_stopped",
             extra={
@@ -158,3 +182,106 @@ class MockRuntimeAdapter:
             runtime_mode=self.runtime_name,
             is_simulated=True,
         )
+
+    async def execute_command(self, request: RuntimeExecuteRequest) -> RuntimeExecuteResult:
+        """Simulate bounded guest command execution in memory (no host shell execution)."""
+        host_vm_id = request.host_vm_id or f"mock-{request.vm_id}"
+        if request.vm_id in self._unavailable_guest_vms or host_vm_id not in self._active_vms:
+            raise RuntimeOperationError(
+                code="GUEST_AGENT_UNAVAILABLE",
+                message="Simulated guest agent is unavailable",
+                cleanup_completed=True,
+            )
+
+        started = time.perf_counter()
+        cancel_event = asyncio.Event()
+        self._cancel_events[request.execution_id] = cancel_event
+
+        try:
+            cmd = request.command.strip()
+            sleep_match = _SLEEP_RE.search(cmd)
+            if sleep_match:
+                requested_sleep = float(sleep_match.group(1))
+                wait_for = min(requested_sleep, float(request.timeout_seconds))
+                try:
+                    await asyncio.wait_for(cancel_event.wait(), timeout=wait_for)
+                    return RuntimeExecuteResult(
+                        status="cancelled",
+                        exit_code=None,
+                        stdout="",
+                        stderr="",
+                        duration_ms=max(0, int((time.perf_counter() - started) * 1000)),
+                        truncated=False,
+                        runtime_mode=self.runtime_name,
+                        is_simulated=True,
+                    )
+                except TimeoutError:
+                    if requested_sleep > request.timeout_seconds:
+                        return RuntimeExecuteResult(
+                            status="timed_out",
+                            exit_code=None,
+                            stdout="",
+                            stderr="",
+                            duration_ms=max(0, int((time.perf_counter() - started) * 1000)),
+                            truncated=False,
+                            runtime_mode=self.runtime_name,
+                            is_simulated=True,
+                        )
+
+            if self.step_delay_seconds > 0:
+                await asyncio.sleep(self.step_delay_seconds)
+
+            if cancel_event.is_set() or host_vm_id not in self._active_vms:
+                status = "cancelled" if cancel_event.is_set() else "failed"
+                return RuntimeExecuteResult(
+                    status=status,
+                    exit_code=None if status == "cancelled" else 1,
+                    stdout="",
+                    stderr="" if status == "cancelled" else "VM stopped during execution",
+                    duration_ms=max(0, int((time.perf_counter() - started) * 1000)),
+                    truncated=False,
+                    runtime_mode=self.runtime_name,
+                    is_simulated=True,
+                )
+
+            stdout = ""
+            stderr = ""
+            exit_code = 0
+
+            if "print(1 + 1)" in cmd:
+                stdout = "2\n"
+            elif "exit " in cmd:
+                exit_match = re.search(r"exit\s+(\d+)", cmd)
+                exit_code = int(exit_match.group(1)) if exit_match else 1
+                stderr = f"[simulated] exited with {exit_code}\n"
+            elif "BIG_OUTPUT" in cmd:
+                stdout = "X" * (request.max_output_bytes + 4096)
+            elif cmd.startswith("echo "):
+                stdout = cmd[5:].strip().strip("'\"") + "\n"
+            else:
+                stdout = f"[simulated] executed: {cmd}\n"
+
+            stdout, t_out = _truncate_utf8(stdout, request.max_output_bytes)
+            stderr, t_err = _truncate_utf8(stderr, request.max_output_bytes)
+            duration_ms = max(0, int((time.perf_counter() - started) * 1000))
+
+            return RuntimeExecuteResult(
+                status="succeeded" if exit_code == 0 else "failed",
+                exit_code=exit_code,
+                stdout=stdout,
+                stderr=stderr,
+                duration_ms=duration_ms,
+                truncated=t_out or t_err,
+                runtime_mode=self.runtime_name,
+                is_simulated=True,
+            )
+        finally:
+            self._cancel_events.pop(request.execution_id, None)
+
+    async def cancel_execution(self, request: RuntimeCancelRequest) -> RuntimeCancelResult:
+        """Signal cancellation for an in-flight simulated execution."""
+        ev = self._cancel_events.get(request.execution_id)
+        if ev is not None:
+            ev.set()
+            return RuntimeCancelResult(cancelled=True)
+        return RuntimeCancelResult(cancelled=False)

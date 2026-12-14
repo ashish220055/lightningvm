@@ -45,3 +45,17 @@ VM_PROVISIONING_DURATION = Histogram(
     labelnames=("runtime_mode",),
     registry=METRICS_REGISTRY,
 )
+
+EXECUTIONS_TOTAL = Counter(
+    "lightningvm_executions_total",
+    "Total guest command executions by final status and runtime mode",
+    labelnames=("status", "runtime_mode"),
+    registry=METRICS_REGISTRY,
+)
+
+EXECUTION_DURATION = Histogram(
+    "lightningvm_execution_duration_seconds",
+    "Guest command execution duration in seconds",
+    labelnames=("runtime_mode",),
+    registry=METRICS_REGISTRY,
+)

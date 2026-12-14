@@ -59,6 +59,50 @@ class RuntimeStatusResult:
     is_simulated: bool
 
 
+@dataclass(frozen=True, slots=True)
+class RuntimeExecuteRequest:
+    """Bounded command execution parameters sent to a runtime adapter."""
+
+    vm_id: UUID
+    host_vm_id: str | None
+    execution_id: UUID
+    command: str
+    timeout_seconds: int
+    max_output_bytes: int
+    request_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeExecuteResult:
+    """Bounded execution result returned by a runtime adapter."""
+
+    status: str
+    exit_code: int | None
+    stdout: str
+    stderr: str
+    duration_ms: int
+    truncated: bool
+    runtime_mode: str
+    is_simulated: bool
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeCancelRequest:
+    """Execution cancellation parameters sent to a runtime adapter."""
+
+    vm_id: UUID
+    host_vm_id: str | None
+    execution_id: UUID
+    request_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeCancelResult:
+    """Execution cancellation acknowledgement."""
+
+    cancelled: bool
+
+
 class RuntimeOperationError(Exception):
     """Structured failure raised by a VM runtime adapter."""
 
@@ -73,7 +117,7 @@ StageCallback = Callable[[str, str | None], Awaitable[None]]
 
 
 class VMRuntimeAdapter(Protocol):
-    """Lifecycle interface implemented by MockRuntimeAdapter and future FirecrackerRuntime."""
+    """Lifecycle and execution interface implemented by Mock and Firecracker runtimes."""
 
     runtime_name: str
     is_simulated: bool
@@ -91,3 +135,9 @@ class VMRuntimeAdapter(Protocol):
 
     async def get_vm_status(self, host_vm_id: str) -> RuntimeStatusResult | None:
         """Inspect a VM's runtime status if present."""
+
+    async def execute_command(self, request: RuntimeExecuteRequest) -> RuntimeExecuteResult:
+        """Execute a bounded command inside a running VM."""
+
+    async def cancel_execution(self, request: RuntimeCancelRequest) -> RuntimeCancelResult:
+        """Cancel an active command execution inside a running VM."""

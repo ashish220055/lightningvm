@@ -136,6 +136,74 @@ class HostAgentClient:
             return None
         return dict(resp.json())
 
+    async def execute_command(
+        self,
+        host_vm_id: str,
+        payload: dict[str, Any],
+        *,
+        timeout_seconds: int,
+        request_id: str,
+    ) -> dict[str, Any]:
+        """Forward a bounded execution request to the Host Agent."""
+        try:
+            async with httpx.AsyncClient(
+                base_url=self.base_url,
+                timeout=httpx.Timeout(float(timeout_seconds) + 10.0, connect=5.0),
+                transport=self._transport,
+            ) as client:
+                resp = await client.post(
+                    f"/vms/{host_vm_id}/executions",
+                    json=payload,
+                    headers=self._headers(request_id),
+                )
+        except httpx.TimeoutException as exc:
+            raise RuntimeOperationError(
+                code="EXECUTION_AGENT_TIMEOUT",
+                message="Host agent execution request timed out",
+                cleanup_completed=False,
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise RuntimeOperationError(
+                code="HOST_AGENT_UNREACHABLE",
+                message=f"Failed to reach Host Agent ({type(exc).__name__})",
+                cleanup_completed=False,
+            ) from exc
+
+        if resp.status_code >= 400:
+            err_code, err_msg = _extract_agent_error(resp, default_code="EXECUTION_FAILED")
+            raise RuntimeOperationError(
+                code=err_code,
+                message=err_msg,
+                cleanup_completed=True,
+            )
+        return dict(resp.json())
+
+    async def cancel_execution(
+        self,
+        host_vm_id: str,
+        execution_id: str,
+        *,
+        request_id: str,
+    ) -> dict[str, Any]:
+        """Request cancellation of an in-flight guest execution."""
+        try:
+            async with self._build_client() as client:
+                resp = await client.post(
+                    f"/vms/{host_vm_id}/executions/{execution_id}/cancel",
+                    headers=self._headers(request_id),
+                )
+        except httpx.HTTPError as exc:
+            raise RuntimeOperationError(
+                code="HOST_AGENT_UNREACHABLE",
+                message=f"Failed to cancel execution on Host Agent ({type(exc).__name__})",
+                cleanup_completed=False,
+            ) from exc
+
+        if resp.status_code >= 400:
+            err_code, err_msg = _extract_agent_error(resp, default_code="EXECUTION_CANCEL_FAILED")
+            raise RuntimeOperationError(code=err_code, message=err_msg, cleanup_completed=True)
+        return dict(resp.json())
+
 
 def _extract_agent_error(resp: httpx.Response, *, default_code: str) -> tuple[str, str]:
     try:
