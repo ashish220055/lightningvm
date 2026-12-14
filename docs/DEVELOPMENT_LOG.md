@@ -54,3 +54,13 @@ A chronological record of meaningful milestone work. Does not replace the three 
 - Implemented Control Plane `/internal/hosts/{register,heartbeat,reconcile}` (`app/modules/hosts/`), `HostAgentClient`, and `FirecrackerRuntimeAdapter`.
 - Implemented `host-agent/` service (`kvm.py`, `firecracker.py`, `control_plane_client.py`, `metrics.py`, `main.py`, systemd unit) and added Control Plane tests (98 total passed) + Host Agent tests (4 passed, 1 KVM test skipped pending `kvm` group membership in WSL2).
 - Verified live `/dev/kvm` Firecracker test (`test_real_firecracker_boot_readiness_and_repeated_cleanup`) passing in WSL2 Ubuntu 24.04 (`5 passed in 4.76s`) after adding user `ashis` to the `kvm` group.
+
+---
+
+## 2026-12-15 — Milestone 5: Bounded Guest Execution over vsock
+
+- Extended `guest-agent/src/guest_agent.py` to support concurrent `ping`, `exec`, and `cancel` over `AF_VSOCK` with process-group isolation, bounded stdout/stderr, and wall-clock timeouts; rebuilt `python-slim-v1.ext4` in WSL2.
+- Added Host Agent endpoints `POST /vms/{host_vm_id}/executions` and `POST /vms/{host_vm_id}/executions/{execution_id}/cancel`.
+- Extended `VMRuntimeAdapter`, `MockRuntimeAdapter`, `HostAgentClient`, and `FirecrackerRuntimeAdapter` with execution and cancellation methods.
+- Implemented Control Plane `executions` module (`POST /api/v1/vms/{vm_id}/executions`, `GET /api/v1/executions/{execution_id}`, `POST /api/v1/executions/{execution_id}/cancel`) and execution metrics.
+- Verified Control Plane (`102 passed`) and Host Agent + live `/dev/kvm` Firecracker execution (`5 passed`).

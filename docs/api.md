@@ -1,6 +1,6 @@
 # LightningVM — API Documentation
 
-> **Status:** Milestone 4 (Infrastructure endpoints, auth/keys, VM lifecycle, and private `/internal/hosts/*` Host Agent APIs live; guest execution over vsock and multi-host scheduler arrive in Milestones 5–6).
+> **Status:** Milestone 5 (Infrastructure endpoints, auth/keys, VM lifecycle, Host Agent APIs, and bounded guest command executions live; multi-host scheduler and expiry/reconciliation workers arrive in Milestone 6).
 > Normative API contract: [`implementation_plan.md` §3](../implementation_plan.md#3-api-contract) and [`docs/host_agent_protocol.md`](host_agent_protocol.md).
 
 ---
@@ -132,7 +132,18 @@ Private endpoints protected by `Authorization: Bearer <HOST_AGENT_SHARED_TOKEN>`
 
 ---
 
-## Planned `/api/v1/` Endpoints (Milestones 5–6)
+---
+
+## Milestone 5 Endpoints (`/api/v1/`)
+
+### Bounded Guest Executions
+- `POST /api/v1/vms/{vm_id}/executions` (`202 Accepted`): Enforces VM ownership, requires `vm.status == "ready"` (`409 VM_NOT_READY`), validates command byte size (`413 COMMAND_TOO_LARGE`) and profile max execution timeout (`422 INVALID_EXECUTION_TIMEOUT`), queues execution, and runs asynchronously via the active runtime adapter.
+- `GET /api/v1/executions/{execution_id}` (`200 OK`): Enforces ownership (`403 FORBIDDEN` across users) and returns `status` (`queued | running | succeeded | failed | timed_out | cancelled`), `exit_code`, bounded `stdout`/`stderr`, `duration_ms`, timestamps, and `runtime_mode` / `is_simulated`.
+- `POST /api/v1/executions/{execution_id}/cancel` (`202 Accepted`): Enforces ownership and requests process-group cancellation on queued/running executions.
+
+---
+
+## Planned `/api/v1/` Endpoints (Milestone 6)
 
 See [`implementation_plan.md` §3.1–§3.5](../implementation_plan.md#3-api-contract) for the full endpoint contracts covering:
 - `/api/v1/auth/*`, `/api/v1/users/me`, `/api/v1/api-keys` (Milestone 2)

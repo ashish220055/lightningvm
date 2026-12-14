@@ -104,5 +104,88 @@ def test_real_firecracker_boot_readiness_and_repeated_cleanup() -> None:
                 assert del_resp.json()["cleaned_up"] is True
                 assert not (workspaces_dir / host_vm_id).exists()
 
+            # Real bounded command execution inside a live Firecracker microVM
+            exec_vm_id = str(uuid4())
+            boot_resp = client.post(
+                "/vms",
+                headers=auth,
+                json={
+                    "vm_id": exec_vm_id,
+                    "request_id": f"kvm-exec-{exec_vm_id}",
+                    "profile_name": "small",
+                    "vcpu": 1,
+                    "memory_mb": 256,
+                    "disk_mb": 512,
+                    "image_name": image_entry["name"],
+                    "image_version": image_entry["version"],
+                    "kernel_digest": image_entry["kernel_digest"],
+                    "rootfs_digest": image_entry["rootfs_digest"],
+                },
+            )
+            assert boot_resp.status_code == 201, boot_resp.text
+            exec_host_vm_id = boot_resp.json()["host_vm_id"]
+
+            try:
+                ok_exec = client.post(
+                    f"/vms/{exec_host_vm_id}/executions",
+                    headers=auth,
+                    json={
+                        "execution_id": str(uuid4()),
+                        "command": 'python3 -c "print(1 + 1)"',
+                        "timeout_seconds": 10,
+                        "max_output_bytes": 4096,
+                    },
+                )
+                assert ok_exec.status_code == 200, ok_exec.text
+                assert ok_exec.json()["status"] == "succeeded"
+                assert ok_exec.json()["exit_code"] == 0
+                assert ok_exec.json()["stdout"] == "2\n"
+
+                err_cmd = "python3 -c \"import sys; sys.stderr.write('oops\\n'); sys.exit(3)\""
+                err_exec = client.post(
+                    f"/vms/{exec_host_vm_id}/executions",
+                    headers=auth,
+                    json={
+                        "execution_id": str(uuid4()),
+                        "command": err_cmd,
+                        "timeout_seconds": 10,
+                        "max_output_bytes": 4096,
+                    },
+                )
+                assert err_exec.status_code == 200
+                assert err_exec.json()["status"] == "failed"
+                assert err_exec.json()["exit_code"] == 3
+                assert err_exec.json()["stderr"] == "oops\n"
+
+                to_exec = client.post(
+                    f"/vms/{exec_host_vm_id}/executions",
+                    headers=auth,
+                    json={
+                        "execution_id": str(uuid4()),
+                        "command": "sleep 5",
+                        "timeout_seconds": 1,
+                        "max_output_bytes": 4096,
+                    },
+                )
+                assert to_exec.status_code == 200
+                assert to_exec.json()["status"] == "timed_out"
+                assert to_exec.json()["exit_code"] is None
+
+                trunc_exec = client.post(
+                    f"/vms/{exec_host_vm_id}/executions",
+                    headers=auth,
+                    json={
+                        "execution_id": str(uuid4()),
+                        "command": "python3 -c \"print('A' * 5000)\"",
+                        "timeout_seconds": 10,
+                        "max_output_bytes": 512,
+                    },
+                )
+                assert trunc_exec.status_code == 200
+                assert trunc_exec.json()["truncated"] is True
+                assert len(trunc_exec.json()["stdout"].encode("utf-8")) <= 512
+            finally:
+                client.delete(f"/vms/{exec_host_vm_id}", headers=auth)
+
             assert client.get("/vms", headers=auth).json() == []
             assert list(workspaces_dir.iterdir()) == []

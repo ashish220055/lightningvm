@@ -7,7 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
-- **Milestone 4:** Real Firecracker host, reproducible guest image, and Host Agent:
+- **Milestone 5:** Bounded guest command execution over `AF_VSOCK`:
+  - Extended `guest-agent/src/guest_agent.py` with concurrent `exec` and `cancel` over `AF_VSOCK` (process-group isolation, sanitized environment, bounded stdout/stderr, wall-clock timeout `SIGKILL`, and request size caps) and rebuilt `python-slim-v1.ext4`.
+  - Added Host Agent endpoints `POST /vms/{host_vm_id}/executions` and `POST /vms/{host_vm_id}/executions/{execution_id}/cancel`.
+  - Extended `VMRuntimeAdapter`, `MockRuntimeAdapter` (in-memory simulation), `HostAgentClient`, and `FirecrackerRuntimeAdapter`.
+  - Added Control Plane `executions` module (`POST /api/v1/vms/{vm_id}/executions`, `GET /api/v1/executions/{execution_id}`, `POST /api/v1/executions/{execution_id}/cancel`) and Prometheus execution metrics.
+  - Added Control Plane execution tests (`test_executions.py`), Host Agent vsock execution tests, and live `/dev/kvm` Firecracker execution tests (`test_firecracker_kvm.py`).
+
+### Milestone 4
   - `docs/runbooks/ubuntu-kvm-host-setup.md` and `docs/host_agent_protocol.md`.
   - `infra/scripts/install_firecracker.sh` (pinned Firecracker `v1.18.0` with SHA-256 verification).
   - `guest-agent/src/guest_agent.py` (`AF_VSOCK` port `5050` readiness server) and `images/scripts/build_guest_image.sh` (pinned `vmlinux-6.1.155` + reproducible `python-slim-v1.ext4` + `manifest.json`).

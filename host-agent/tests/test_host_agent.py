@@ -81,9 +81,25 @@ while running:
     line = conn.recv(256)
     if line.startswith(b"CONNECT "):
         conn.sendall(b"OK 10000\\n")
-        req = conn.recv(256)
-        if b"ping" in req:
-            conn.sendall(b'{"status":"ready","agent_version":"0.1.0"}\\n')
+        req_raw = conn.recv(4096)
+        req = json.loads(req_raw.decode("utf-8"))
+        req_type = req.get("type")
+        if req_type == "ping":
+            conn.sendall(b'{"status":"ready","agent_version":"0.2.0"}\\n')
+        elif req_type == "exec":
+            cmd = req.get("command", "")
+            if "sleep" in cmd:
+                conn.sendall(
+                    b'{"status":"timed_out","exit_code":null,"stdout":"",'
+                    b'"stderr":"","duration_ms":50,"truncated":false}\\n'
+                )
+            else:
+                conn.sendall(
+                    b'{"status":"succeeded","exit_code":0,"stdout":"hello-vsock\\\\n",'
+                    b'"stderr":"","duration_ms":5,"truncated":false}\\n'
+                )
+        elif req_type == "cancel":
+            conn.sendall(b'{"status":"cancelled","found":true}\\n')
     conn.close()
 srv.close()
 """,
@@ -239,6 +255,26 @@ def test_fake_firecracker_lifecycle_crash_and_reconciliation() -> None:
             listed = client.get("/vms", headers=auth).json()
             assert len(listed) == 1
             assert listed[0]["host_vm_id"] == host_vm_id
+
+            exec_resp = client.post(
+                f"/vms/{host_vm_id}/executions",
+                headers=auth,
+                json={
+                    "execution_id": "exec-1",
+                    "command": "echo hello-vsock",
+                    "timeout_seconds": 5,
+                    "max_output_bytes": 4096,
+                },
+            )
+            assert exec_resp.status_code == 200
+            assert exec_resp.json()["stdout"] == "hello-vsock\n"
+
+            cancel_resp = client.post(
+                f"/vms/{host_vm_id}/executions/exec-1/cancel",
+                headers=auth,
+            )
+            assert cancel_resp.status_code == 200
+            assert cancel_resp.json()["found"] is True
 
             del_resp = client.delete(f"/vms/{host_vm_id}", headers=auth)
             assert del_resp.status_code == 200
