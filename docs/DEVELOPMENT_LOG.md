@@ -33,3 +33,13 @@ A chronological record of meaningful milestone work. Does not replace the three 
 - Implemented auth/principal dependencies, `assert_resource_owner`, and Redis fixed-window rate limiting in `backend/app/core/dependencies.py`.
 - Implemented `auth`, `users`, `api_keys`, `usage` (quotas), and `audit` modules under `/api/v1/` and mounted them in `backend/app/main.py`.
 - Added 12 Milestone 2 tests across `test_auth.py`, `test_api_keys.py`, and `test_rate_limit_and_quotas.py` (23 total tests passing with 0 warnings) and updated `docs/api.md`, `README.md`, `CHANGELOG.md`, and `PROJECT_STATUS.md`.
+
+---
+
+## 2026-12-15 — Milestone 3: VM Lifecycle Using MockRuntime
+
+- Added idempotent Alembic seed migration `0002_seed_profiles_and_images` for `small` / `medium` profiles and `python-slim-v1` image.
+- Implemented `vm_profiles` (`GET /api/v1/vm-profiles`) and `vm_images` (`GET /api/v1/vm-images`) modules.
+- Implemented `VMRuntimeAdapter` protocol (`app/integrations/vm_runtime.py`) and clearly marked simulated `MockRuntimeAdapter` (`app/integrations/mock_runtime.py`).
+- Implemented strict VM state machine (`app/modules/vms/state_machine.py`), transactional `vm_events`, idempotent `POST /api/v1/vms` (`202` + `409 IDEMPOTENCY_CONFLICT`), cursor pagination on `GET /api/v1/vms`, `GET /api/v1/vms/{id}`, `DELETE /api/v1/vms/{id}`, `GET /api/v1/vms/{id}/events`, and VM Prometheus metrics.
+- Added 72 Milestone 3 tests across `test_vm_state_machine.py`, `test_vm_profiles_and_images.py`, and `test_vms_lifecycle.py` (95 total tests passing with 0 warnings).

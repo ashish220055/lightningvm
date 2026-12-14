@@ -7,7 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
-- **Milestone 2:** Authentication, API keys, rate limiting, and quotas:
+- **Milestone 3:** VM profiles, images, lifecycle state machine, and `MockRuntime`:
+  - Alembic migration `0002_seed_profiles_and_images` idempotently seeding `small` / `medium` profiles and `python-slim-v1` image.
+  - `GET /api/v1/vm-profiles` and `GET /api/v1/vm-images` (`app/modules/vm_profiles/`, `app/modules/vm_images/`).
+  - `VMRuntimeAdapter` protocol (`app/integrations/vm_runtime.py`) and clearly labeled simulated `MockRuntimeAdapter` (`app/integrations/mock_runtime.py`).
+  - Strict VM state machine (`app/modules/vms/state_machine.py`), transactional `vm_events`, idempotent `POST /api/v1/vms` (`202` + `409 IDEMPOTENCY_CONFLICT`), cursor-paginated `GET /api/v1/vms`, `GET /api/v1/vms/{id}`, `DELETE /api/v1/vms/{id}`, `GET /api/v1/vms/{id}/events`, and VM Prometheus metrics.
+  - Milestone 3 tests (`test_vm_state_machine.py`, `test_vm_profiles_and_images.py`, `test_vms_lifecycle.py`).
+
+### Milestone 2
   - Argon2id password hashing, short-lived JWT access/refresh tokens (`PyJWT`), and Redis session/revocation tracking (`app/core/security.py`, `app/core/dependencies.py`).
   - `POST /api/v1/auth/{register,login,refresh,logout}` (`app/modules/auth/`).
   - `GET /api/v1/users/me` with active quota summary (`app/modules/users/`).

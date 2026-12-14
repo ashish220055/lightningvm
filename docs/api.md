@@ -1,6 +1,6 @@
 # LightningVM — API Documentation
 
-> **Status:** Milestone 2 (Infrastructure endpoints + `/api/v1/auth/*`, `/api/v1/users/me`, `/api/v1/api-keys` live; VM lifecycle and executions arrive in Milestones 3–6).
+> **Status:** Milestone 3 (Infrastructure endpoints + auth/keys + VM profiles, images, and `MockRuntime` VM lifecycle live; Firecracker Host Agent, guest execution, and multi-host scheduler arrive in Milestones 4–6).
 > Normative API contract: [`implementation_plan.md` §3](../implementation_plan.md#3-api-contract).
 
 ---
@@ -104,7 +104,26 @@ Exposes Prometheus-compatible metrics in OpenMetrics / Prometheus text expositio
 
 ---
 
-## Planned `/api/v1/` Endpoints (Milestones 3–6)
+---
+
+## Milestone 3 Endpoints (`/api/v1/`)
+
+All endpoints below accept `Authorization: Bearer <JWT_or_API_KEY>` and clearly mark simulated runtime responses (`runtime_mode: "mock"`, `is_simulated: true`) when `VM_RUNTIME=mock`.
+
+### Profiles & Images
+- `GET /api/v1/vm-profiles` (`200 OK`): Lists enabled server-managed profiles (`small`, `medium`).
+- `GET /api/v1/vm-images` (`200 OK`): Lists enabled immutable guest images (`python-slim-v1`).
+
+### VM Lifecycle
+- `POST /api/v1/vms` (`202 Accepted`): Requires `Idempotency-Key` header. Validates profile/image allowlists, enforces concurrent VM & TTL quotas, replays matching idempotent requests, rejects mismatched payloads with `409 IDEMPOTENCY_CONFLICT`, persists `queued` state + `vm_events`, and starts async provisioning (`status_url: "/api/v1/vms/{id}"`).
+- `GET /api/v1/vms` (`200 OK`): Lists caller's VMs using cursor pagination (`limit`, `cursor` → `items`, `next_cursor`).
+- `GET /api/v1/vms/{vm_id}` (`200 OK`): Enforces ownership (`403 FORBIDDEN` across users) and returns current VM status, timestamps, and runtime mode.
+- `DELETE /api/v1/vms/{vm_id}` (`202 Accepted`): Enforces ownership, transitions `ready → stopping → stopped` asynchronously (idempotent when `stopping`/`stopped`; cleans up `failed`/`expired → stopped`).
+- `GET /api/v1/vms/{vm_id}/events` (`200 OK`): Enforces ownership and returns chronological lifecycle events.
+
+---
+
+## Planned `/api/v1/` Endpoints (Milestones 4–6)
 
 See [`implementation_plan.md` §3.1–§3.5](../implementation_plan.md#3-api-contract) for the full endpoint contracts covering:
 - `/api/v1/auth/*`, `/api/v1/users/me`, `/api/v1/api-keys` (Milestone 2)

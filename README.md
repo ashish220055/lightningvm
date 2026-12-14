@@ -2,7 +2,7 @@
 
 On-demand isolated Linux microVM provisioning and bounded code-execution platform built with **FastAPI**, **PostgreSQL**, **Redis**, **React**, and **Firecracker**.
 
-> **Current Status:** **Milestone 2 (Authentication, API Keys & Quotas)** complete. Registration, login, JWT refresh rotation, logout revocation, Argon2id password hashing, peppered API keys (`lvm_...`), user ownership checks, Redis rate limiting, quota guardrails, and audit logging are implemented and tested. VM profiles, images, and `MockRuntime` lifecycle arrive in Milestone 3.
+> **Current Status:** **Milestone 3 (VM Lifecycle using `MockRuntime`)** complete. Seeded VM profiles/images, strict 8-state VM lifecycle state machine, transactional `vm_events`, `Idempotency-Key` replay/conflict handling, cursor-paginated VM listing, ownership enforcement, and the simulated `MockRuntimeAdapter` are implemented and tested. **Note:** `MockRuntimeAdapter` simulates lifecycle transitions locally without KVM/Firecracker; real Firecracker Host Agent integration begins in Milestone 4.
 
 ---
 
@@ -112,7 +112,7 @@ Commit after coherent, verified units of work using clear prefixes (`docs:`, `ch
 | 0 | Repository, source-of-truth baseline, scaffolding, CI skeleton | Completed |
 | 1 | Local control-plane foundation (FastAPI, Compose, DB models, Alembic) | Completed |
 | 2 | Authentication, API keys, rate limiting, and quotas | Completed |
-| 3 | VM lifecycle state machine with `MockRuntime` | Pending |
+| 3 | VM lifecycle state machine with `MockRuntime` | Completed |
 | 4 | Real Firecracker host, images, Host Agent, guest readiness | Pending |
 | 5 | Guest execution over vsock with bounded limits | Pending |
 | 6 | Scheduler, atomic reservations, expiry & reconciliation | Pending |
