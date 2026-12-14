@@ -69,7 +69,9 @@ lightningvm/
 
 ## 3. API contract
 
-Prefix: `/api/v1`\
+Prefix: `/api/v1` for all application and business API endpoints (root-level
+unauthenticated infrastructure endpoints `/health/live`, `/health/ready`,
+and `/metrics` live outside `/api/v1/`)\
 Content type: JSON\
 Authentication: - Browser endpoints use a short-lived JWT access
 token. - Programmatic endpoints accept
@@ -186,18 +188,32 @@ execution uses the guest-agent protocol, not a shell on the host.
 
 ### 3.5 Metrics and health
 
+Root-level unauthenticated infrastructure endpoints (separate from `/api/v1/`):
+
   -----------------------------------------------------------------------
   Method                  Path                    Purpose
   ----------------------- ----------------------- -----------------------
-  GET                     `/health/live`          Process liveness
+  GET                     `/health/live`          Process liveness (no
+                                                  external dependencies)
 
-  GET                     `/health/ready`         DB/Redis readiness
+  GET                     `/health/ready`         PostgreSQL and Redis
+                                                  readiness
 
   GET                     `/metrics`              Prometheus scrape
-
-  GET                     `/dashboard/summary`    User-visible aggregate
-                                                  counts and latency
   -----------------------------------------------------------------------
+
+Versioned business summary endpoint (under `/api/v1/`):
+
+  -----------------------------------------------------------------------
+  Method                  Path                       Purpose
+  ----------------------- -------------------------- --------------------
+  GET                     `/api/v1/dashboard/summary` User-visible
+                                                     aggregate counts
+                                                     and latency
+  -----------------------------------------------------------------------
+
+Infrastructure endpoints must not require JWT authentication and must
+never expose credentials, internal hostnames, or secrets.
 
 Host registration/heartbeat and host-agent commands are private
 control-plane APIs, not public customer APIs. Their exact payload
