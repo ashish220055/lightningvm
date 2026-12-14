@@ -1,23 +1,26 @@
 # LightningVM — Project Status
 
-- **Current completed milestone:** Milestone 0 — Repository and contracts
-- **Current project state:** Baseline documentation, isolated Git repository, environment template, directory scaffolding, ADR template, and initial CI hygiene workflow are in place. No backend, frontend, or host-agent code has been written yet.
+- **Current completed milestone:** Milestone 1 — Local control-plane foundation
+- **Current project state:** Control-plane foundation is running locally against Dockerized PostgreSQL 16 and Redis 7. FastAPI app, typed configuration, structured JSON logging with secret redaction, standard error envelope, all 10 SQLAlchemy 2.x async ORM models, initial Alembic migration (`0001_initial_schema`), root infrastructure endpoints (`/health/live`, `/health/ready`, `/metrics`), and Milestone 1 tests are implemented and passing.
 - **Implemented features:**
-  - Source-of-truth baseline (`architecture.md`, `database_design.md`, `implementation_plan.md`) preserved untouched.
-  - Repository scaffolding matching the agreed architecture (`backend/app/db/models/`, `backend/app/db/migrations/`, `backend/tests/`, `frontend/`, `host-agent/`, `guest-agent/`, `images/`, `infra/`, `benchmarks/`, `docs/`).
-  - `.gitignore`, `.env.example` (no real secrets), `README.md`, `CHANGELOG.md`, `docs/adr/0000-template.md`, `docs/DEVELOPMENT_LOG.md`, and `.github/workflows/ci.yml`.
+  - `infra/docker-compose.yml` for PostgreSQL 16, Redis 7, and optional `full`-profile backend service.
+  - `backend/app/core/` (`config.py`, `logging.py`, `exceptions.py`).
+  - `backend/app/db/` (`base.py`, `session.py`, all 10 models in `models/`, async Alembic `env.py` + `0001_initial_schema.py`).
+  - `backend/app/integrations/redis.py`.
+  - Root unauthenticated endpoints: `GET /health/live`, `GET /health/ready`, `GET /metrics`.
+  - `docs/api.md` and `implementation_plan.md` §3.5 updated for the approved root infrastructure vs `/api/v1/` business routing split.
+  - `.github/workflows/ci.yml` updated with `backend-lint-and-test` job.
 - **Important architectural decisions:**
-  - `backend/app/db/models/` and `backend/app/db/migrations/` adopted for ORM models and Alembic migrations (`architecture.md` §4.1), with `backend/tests/` for test suites (`implementation_plan.md` §2).
-  - Canonical API prefix is `/api/v1`; protected resource endpoints will accept both JWT access tokens and hashed API keys.
-  - Isolated Git repository initialized in `lightningvm` on `main` (separate from parent home directory).
-- **Database migration status:** Not initialized yet (scheduled for Milestone 1).
-- **Test status:** No application code or pytest suite yet; Milestone 0 CI hygiene workflow added.
-- **Current Git branch and latest commit:** See `git branch` and `git log -n 2` (updated immediately after Milestone 0 commits).
+  - Root-level infrastructure endpoints (`/health/live`, `/health/ready`, `/metrics`) are mounted unauthenticated outside `/api/v1/`, while all application and business endpoints stay under `/api/v1/` (approved implementation clarification).
+  - `backend/app/db/models/` and `backend/app/db/migrations/` hold ORM models and Alembic migrations; `backend/tests/` holds tests.
+- **Database migration status:** Applied `0001_initial_schema` cleanly (`alembic upgrade head`, `alembic downgrade base`, `alembic upgrade head`, and `alembic check` all pass against PostgreSQL 16).
+- **Test status:** `ruff check app tests` and `ruff format --check app tests` passed; `pytest -v` passed all 11 tests against live Docker PostgreSQL and Redis.
+- **Current Git branch and latest commit:** Branch `main` (merged from `feat/milestone-1-foundation`); see `git log -n 5`.
 - **Known bugs and blockers:**
-  - No Linux/KVM compute host provisioned yet (expected; local milestones 1–3 use `MockRuntime`).
-  - Minor clarification pending before Milestone 1: whether `/health/live`, `/health/ready`, and `/metrics` are exposed only under `/api/v1/...` or also at root paths.
-- **Exact next milestone:** Milestone 1 — Local control-plane foundation (Docker Compose with PostgreSQL and Redis, FastAPI app skeleton, configuration, structured logging, SQLAlchemy async setup, initial Alembic migrations, health endpoints, and Milestone 1 tests).
+  - No auth, API key, VM lifecycle, or runtime endpoints yet (scheduled for Milestones 2–3).
+  - No Linux/KVM compute host provisioned yet (expected; local Milestones 1–3 use `MockRuntime`).
+- **Exact next milestone:** Milestone 2 — Authentication, API keys, and quotas (`/api/v1/auth/*`, `/api/v1/users/me`, `/api/v1/api-keys`, Argon2id password hashing, JWT tokens, peppered API key hashing, Redis rate limiting, audit logs, and Milestone 2 tests).
 - **Instructions for resuming work:**
   1. Read `ANTIGRAVITY_INSTRUCTIONS.md`, `architecture.md`, `database_design.md`, `implementation_plan.md`, `PROJECT_STATUS.md`, and `docs/DEVELOPMENT_LOG.md`.
   2. Check `git status` and `git log -n 5`.
-  3. Inspect `implementation_plan.md` Milestone 1 and present an implementation plan before writing Milestone 1 code.
+  3. Ensure Docker Desktop (`postgres` and `redis`) is running, inspect `implementation_plan.md` Milestone 2, and present the Milestone 2 implementation plan before coding.

@@ -2,7 +2,7 @@
 
 On-demand isolated Linux microVM provisioning and bounded code-execution platform built with **FastAPI**, **PostgreSQL**, **Redis**, **React**, and **Firecracker**.
 
-> **Current Status:** **Milestone 0 (Repository & Contracts Baseline)** complete. Application services, database migrations, and runtime adapters are not yet implemented and will be built milestone by milestone per [`implementation_plan.md`](implementation_plan.md).
+> **Current Status:** **Milestone 1 (Local Control-Plane Foundation)** complete. FastAPI control-plane skeleton, PostgreSQL + Redis Docker Compose stack, all 10 SQLAlchemy 2.x async models, initial Alembic migration, structured logging, and root `/health/live`, `/health/ready`, and `/metrics` endpoints are implemented and tested. Auth, VM lifecycle, and runtime adapters arrive in Milestones 2–6.
 
 ---
 
@@ -62,15 +62,35 @@ Prerequisites for upcoming local milestones:
 - Docker & Docker Compose (for PostgreSQL, Redis, Prometheus, Grafana starting Milestone 1)
 - WSL Ubuntu 24.04 / Linux (recommended for local development); real Firecracker testing requires a Linux host with `/dev/kvm`.
 
-Initial setup:
+Initial setup and local control-plane run (Milestone 1):
 
 ```bash
 git clone <your-repo-url> lightningvm
 cd lightningvm
 cp .env.example .env
+
+# 1. Start PostgreSQL 16 and Redis 7
+docker compose -f infra/docker-compose.yml up -d postgres redis
+
+# 2. Create Python 3.12 environment and install backend dependencies
+python -m venv backend/.venv
+# Windows PowerShell: backend\.venv\Scripts\Activate.ps1
+# Linux/macOS/WSL:   source backend/.venv/bin/activate
+pip install -e "./backend[dev]"
+
+# 3. Apply database migrations and start the API
+cd backend
+alembic upgrade head
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-Update the placeholder secrets in `.env` before running services in later milestones. Never commit `.env` or real credentials.
+Verify endpoints:
+- `GET http://localhost:8000/health/live` -> `{"status": "alive"}`
+- `GET http://localhost:8000/health/ready` -> `{"status": "ready", "checks": {"database": "ok", "redis": "ok"}}`
+- `GET http://localhost:8000/metrics` -> Prometheus text exposition
+- `GET http://localhost:8000/api/v1/docs` -> OpenAPI Swagger UI
+
+Update the placeholder secrets in `.env` before non-local use. Never commit `.env` or real credentials.
 
 ---
 
@@ -90,7 +110,7 @@ Commit after coherent, verified units of work using clear prefixes (`docs:`, `ch
 | Milestone | Scope | Status |
 | --- | --- | --- |
 | 0 | Repository, source-of-truth baseline, scaffolding, CI skeleton | Completed |
-| 1 | Local control-plane foundation (FastAPI, Compose, DB models, Alembic) | Pending |
+| 1 | Local control-plane foundation (FastAPI, Compose, DB models, Alembic) | Completed |
 | 2 | Authentication, API keys, rate limiting, and quotas | Pending |
 | 3 | VM lifecycle state machine with `MockRuntime` | Pending |
 | 4 | Real Firecracker host, images, Host Agent, guest readiness | Pending |

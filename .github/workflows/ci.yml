@@ -42,7 +42,67 @@ jobs:
             exit 1
           fi
 
-  # Future jobs added in upcoming milestones:
-  # - backend-lint-and-test (Milestone 1+): ruff, mypy/pytest against PostgreSQL & Redis services
-  # - host-agent-tests (Milestone 4+): host-agent unit tests (KVM integration runs on self-hosted KVM runner)
-  # - frontend-lint-and-build (Milestone 7+): npm ci, lint, typecheck, vite build
+  backend-lint-and-test:
+    name: Backend Lint, Migrations & Tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: lightningvm
+          POSTGRES_USER: lightningvm
+          POSTGRES_PASSWORD: ci-test-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lightningvm -d lightningvm"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      ENVIRONMENT: test
+      DATABASE_URL: postgresql+asyncpg://lightningvm:ci-test-password@127.0.0.1:5432/lightningvm
+      REDIS_URL: redis://127.0.0.1:6379/0
+      JWT_SECRET_KEY: ci-test-jwt-secret-key-placeholder-32-chars
+      API_KEY_PEPPER: ci-test-api-key-pepper-placeholder
+      HOST_AGENT_SHARED_TOKEN: ci-test-host-agent-token-placeholder
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e "./backend[dev]"
+
+      - name: Run Ruff lint and format check
+        working-directory: backend
+        run: |
+          ruff check app tests
+          ruff format --check app tests
+
+      - name: Apply Alembic migrations and check drift
+        working-directory: backend
+        run: |
+          alembic upgrade head
+          alembic check
+
+      - name: Run pytest suite
+        working-directory: backend
+        run: pytest -v

@@ -13,3 +13,13 @@ A chronological record of meaningful milestone work. Does not replace the three 
   - Confirmed `/api/v1` as the canonical API prefix and `database_design.md` §3 as the authoritative column specification.
 - Initialized isolated Git repository inside `lightningvm` on branch `main`.
 - Added `.gitignore`, `.env.example`, `README.md`, `CHANGELOG.md`, `PROJECT_STATUS.md`, `docs/adr/0000-template.md`, initial directory scaffolding, and `.github/workflows/ci.yml`.
+
+---
+
+## 2026-12-14 — Milestone 1: Local Control-Plane Foundation
+
+- Clarified infrastructure vs business API routing in `implementation_plan.md` §3.5 and documented it in `docs/api.md` (`/health/live`, `/health/ready`, `/metrics` unauthenticated at root; business APIs under `/api/v1/`).
+- Created `infra/docker-compose.yml` (PostgreSQL 16 + Redis 7 + optional `full`-profile backend) and backend packaging (`backend/pyproject.toml`, `backend/Dockerfile`, `backend/alembic.ini`).
+- Implemented FastAPI control-plane core (`config.py`, `logging.py` with secret redaction, `exceptions.py` standard error envelope, `main.py` lifespan), Redis client (`integrations/redis.py`), Prometheus `/metrics`, and `/health/live` + `/health/ready`.
+- Implemented all 10 SQLAlchemy 2.x async models in `backend/app/db/models/` and reversible Alembic migration `0001_initial_schema.py` matching `database_design.md` §3–§5 and §9.
+- Added 11 Milestone 1 tests covering app startup, live PostgreSQL/Redis connectivity, Alembic downgrade/upgrade/check cycle, `/health/live`, `/health/ready` (`200` and `503` without secret leakage), `/metrics`, error envelope, and log redaction; updated CI workflow in `.github/workflows/ci.yml`.
