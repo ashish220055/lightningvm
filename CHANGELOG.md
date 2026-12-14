@@ -7,7 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
-- **Milestone 1:** Local control-plane foundation:
+- **Milestone 2:** Authentication, API keys, rate limiting, and quotas:
+  - Argon2id password hashing, short-lived JWT access/refresh tokens (`PyJWT`), and Redis session/revocation tracking (`app/core/security.py`, `app/core/dependencies.py`).
+  - `POST /api/v1/auth/{register,login,refresh,logout}` (`app/modules/auth/`).
+  - `GET /api/v1/users/me` with active quota summary (`app/modules/users/`).
+  - `GET / POST / DELETE /api/v1/api-keys` with one-time raw key display (`lvm_...`) and HMAC-SHA256 peppered hashing (`app/modules/api_keys/`).
+  - Redis fixed-window rate limiter, `assert_resource_owner`, concurrent VM & TTL `QuotaService` (`app/modules/usage/`), and append-only `AuditLog` persistence (`app/modules/audit/`).
+  - Milestone 2 test suites (`test_auth.py`, `test_api_keys.py`, `test_rate_limit_and_quotas.py`).
+
+### Milestone 1
   - `infra/docker-compose.yml` with PostgreSQL 16 and Redis 7 (plus optional `full` profile backend container).
   - `backend/` FastAPI application (`app/main.py`), typed `Settings` (`app/core/config.py`), structured JSON logging with secret redaction (`app/core/logging.py`), and standard error envelope (`app/core/exceptions.py`).
   - Root unauthenticated infrastructure endpoints: `GET /health/live`, `GET /health/ready`, and `GET /metrics` (Prometheus).

@@ -1,6 +1,6 @@
 # LightningVM — API Documentation
 
-> **Status:** Milestone 1 (Infrastructure endpoints live; `/api/v1/` business endpoints arrive in Milestones 2–6).
+> **Status:** Milestone 2 (Infrastructure endpoints + `/api/v1/auth/*`, `/api/v1/users/me`, `/api/v1/api-keys` live; VM lifecycle and executions arrive in Milestones 3–6).
 > Normative API contract: [`implementation_plan.md` §3](../implementation_plan.md#3-api-contract).
 
 ---
@@ -86,7 +86,25 @@ Exposes Prometheus-compatible metrics in OpenMetrics / Prometheus text expositio
 
 ---
 
-## Planned `/api/v1/` Endpoints (Milestones 2–6)
+## Milestone 2 Endpoints (`/api/v1/`)
+
+### Authentication
+- `POST /api/v1/auth/register` (`201 Created`): Create user account (lowercase email, Argon2id password hash). Rate-limited.
+- `POST /api/v1/auth/login` (`200 OK`): Authenticate email/password and return short-lived JWT `access_token` + `refresh_token`. Rate-limited.
+- `POST /api/v1/auth/refresh` (`200 OK`): Atomically rotate a refresh token session in Redis and return a fresh token pair. Rate-limited.
+- `POST /api/v1/auth/logout` (`204 No Content`): Requires JWT access token (`Authorization: Bearer <JWT>`). Revokes the active access token `jti` (and optional `refresh_token` in body).
+
+### Users & Quotas
+- `GET /api/v1/users/me` (`200 OK`): Accepts Bearer JWT or Bearer API key (`lvm_...`). Returns user profile and active VM/TTL/execution `quotas`.
+
+### API Keys
+- `GET /api/v1/api-keys` (`200 OK`): Lists metadata (`id`, `name`, `key_prefix`, `last_used_at`, `expires_at`, `revoked_at`, `created_at`) for the caller's keys only.
+- `POST /api/v1/api-keys` (`201 Created`): Creates a hashed API key (HMAC-SHA256 with server pepper) and returns the raw `api_key` **once**.
+- `DELETE /api/v1/api-keys/{key_id}` (`204 No Content`): Enforces ownership and revokes the key.
+
+---
+
+## Planned `/api/v1/` Endpoints (Milestones 3–6)
 
 See [`implementation_plan.md` §3.1–§3.5](../implementation_plan.md#3-api-contract) for the full endpoint contracts covering:
 - `/api/v1/auth/*`, `/api/v1/users/me`, `/api/v1/api-keys` (Milestone 2)

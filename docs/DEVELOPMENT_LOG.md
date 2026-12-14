@@ -23,3 +23,13 @@ A chronological record of meaningful milestone work. Does not replace the three 
 - Implemented FastAPI control-plane core (`config.py`, `logging.py` with secret redaction, `exceptions.py` standard error envelope, `main.py` lifespan), Redis client (`integrations/redis.py`), Prometheus `/metrics`, and `/health/live` + `/health/ready`.
 - Implemented all 10 SQLAlchemy 2.x async models in `backend/app/db/models/` and reversible Alembic migration `0001_initial_schema.py` matching `database_design.md` §3–§5 and §9.
 - Added 11 Milestone 1 tests covering app startup, live PostgreSQL/Redis connectivity, Alembic downgrade/upgrade/check cycle, `/health/live`, `/health/ready` (`200` and `503` without secret leakage), `/metrics`, error envelope, and log redaction; updated CI workflow in `.github/workflows/ci.yml`.
+
+---
+
+## 2026-12-14 — Milestone 2: Authentication, Keys & Quotas
+
+- Added `argon2-cffi`, `pyjwt`, and `email-validator` to `backend/pyproject.toml`.
+- Implemented Argon2id password hashing, JWT access/refresh tokens, and peppered HMAC-SHA256 API key generation/hashing in `backend/app/core/security.py`.
+- Implemented auth/principal dependencies, `assert_resource_owner`, and Redis fixed-window rate limiting in `backend/app/core/dependencies.py`.
+- Implemented `auth`, `users`, `api_keys`, `usage` (quotas), and `audit` modules under `/api/v1/` and mounted them in `backend/app/main.py`.
+- Added 12 Milestone 2 tests across `test_auth.py`, `test_api_keys.py`, and `test_rate_limit_and_quotas.py` (23 total tests passing with 0 warnings) and updated `docs/api.md`, `README.md`, `CHANGELOG.md`, and `PROJECT_STATUS.md`.

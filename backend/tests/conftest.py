@@ -1,11 +1,14 @@
-"""Pytest fixtures for Milestone 1 integration and unit tests."""
+"""Pytest fixtures for Milestone 1 and Milestone 2 integration and unit tests."""
 
 from collections.abc import AsyncIterator
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
 
 from app.core.config import Settings, get_settings
+from app.db.session import create_engine_and_sessionmaker
+from app.integrations.redis import create_redis_client
 from app.main import create_app
 
 
@@ -14,6 +17,33 @@ def test_settings() -> Settings:
     """Return Settings initialized from environment/.env for testing."""
     get_settings.cache_clear()
     return get_settings()
+
+
+@pytest.fixture
+async def clean_state(test_settings: Settings) -> AsyncIterator[None]:
+    """Ensure clean PostgreSQL tables and Redis namespace keys around tests."""
+    engine, _ = create_engine_and_sessionmaker(test_settings)
+    redis_client = create_redis_client(test_settings.redis_url)
+
+    async def _cleanup() -> None:
+        async with engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "TRUNCATE TABLE audit_logs, vm_events, host_heartbeats, executions, "
+                    "vms, hosts, vm_images, vm_profiles, api_keys, users CASCADE"
+                )
+            )
+        keys = [key async for key in redis_client.scan_iter("lightningvm:*")]
+        if keys:
+            await redis_client.delete(*keys)
+
+    await _cleanup()
+    try:
+        yield
+    finally:
+        await _cleanup()
+        await redis_client.aclose()
+        await engine.dispose()
 
 
 @pytest.fixture

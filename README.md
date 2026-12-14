@@ -2,7 +2,7 @@
 
 On-demand isolated Linux microVM provisioning and bounded code-execution platform built with **FastAPI**, **PostgreSQL**, **Redis**, **React**, and **Firecracker**.
 
-> **Current Status:** **Milestone 1 (Local Control-Plane Foundation)** complete. FastAPI control-plane skeleton, PostgreSQL + Redis Docker Compose stack, all 10 SQLAlchemy 2.x async models, initial Alembic migration, structured logging, and root `/health/live`, `/health/ready`, and `/metrics` endpoints are implemented and tested. Auth, VM lifecycle, and runtime adapters arrive in Milestones 2–6.
+> **Current Status:** **Milestone 2 (Authentication, API Keys & Quotas)** complete. Registration, login, JWT refresh rotation, logout revocation, Argon2id password hashing, peppered API keys (`lvm_...`), user ownership checks, Redis rate limiting, quota guardrails, and audit logging are implemented and tested. VM profiles, images, and `MockRuntime` lifecycle arrive in Milestone 3.
 
 ---
 
@@ -111,7 +111,7 @@ Commit after coherent, verified units of work using clear prefixes (`docs:`, `ch
 | --- | --- | --- |
 | 0 | Repository, source-of-truth baseline, scaffolding, CI skeleton | Completed |
 | 1 | Local control-plane foundation (FastAPI, Compose, DB models, Alembic) | Completed |
-| 2 | Authentication, API keys, rate limiting, and quotas | Pending |
+| 2 | Authentication, API keys, rate limiting, and quotas | Completed |
 | 3 | VM lifecycle state machine with `MockRuntime` | Pending |
 | 4 | Real Firecracker host, images, Host Agent, guest readiness | Pending |
 | 5 | Guest execution over vsock with bounded limits | Pending |
