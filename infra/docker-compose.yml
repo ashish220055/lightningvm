@@ -1,0 +1,73 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: lightningvm-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-lightningvm}
+      POSTGRES_USER: ${POSTGRES_USER:-lightningvm}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local-dev-only}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - lightningvm_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lightningvm} -d ${POSTGRES_DB:-lightningvm}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  redis:
+    image: redis:7-alpine
+    container_name: lightningvm-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - lightningvm_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 3s
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: lightningvm-backend
+    profiles: ["full"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      APP_NAME: ${APP_NAME:-LightningVM}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      API_PREFIX: ${API_PREFIX:-/api/v1}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-lightningvm}:${POSTGRES_PASSWORD:-change-me-local-dev-only}@postgres:5432/${POSTGRES_DB:-lightningvm}
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-replace-with-local-dev-jwt-secret-min-32-chars}
+      API_KEY_PEPPER: ${API_KEY_PEPPER:-replace-with-local-dev-api-key-pepper}
+      VM_RUNTIME: ${VM_RUNTIME:-mock}
+      HOST_AGENT_URL: ${HOST_AGENT_URL:-http://localhost:8090}
+      HOST_AGENT_SHARED_TOKEN: ${HOST_AGENT_SHARED_TOKEN:-replace-with-local-dev-host-agent-token}
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  lightningvm_postgres_data:
+  lightningvm_redis_data:
