@@ -33,3 +33,23 @@
 		reverse_proxy frontend:80
 	}
 }
+
+# Private WireGuard-only mTLS listener for Host Agent -> Control Plane (/internal/hosts/*)
+:8443 {
+	tls /etc/lightningvm/tls/control-plane.crt /etc/lightningvm/tls/control-plane.key {
+		client_auth {
+			mode require_and_verify
+			trust_pool file {
+				pem_file /etc/lightningvm/tls/ca.crt
+			}
+		}
+	}
+
+	handle /internal/* {
+		reverse_proxy backend:8000
+	}
+
+	handle {
+		respond 404
+	}
+}

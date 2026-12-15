@@ -89,11 +89,13 @@ services:
     ports:
       - "80:80"
       - "443:443"
+      - "${WIREGUARD_BIND_IP:-127.0.0.1}:8443:8443"
     environment:
       LIGHTNINGVM_DOMAIN: ${LIGHTNINGVM_DOMAIN:?LIGHTNINGVM_DOMAIN must be set}
       ACME_EMAIL: ${ACME_EMAIL:-admin@example.com}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./tls:/etc/lightningvm/tls:ro
       - lightningvm_caddy_data:/data
       - lightningvm_caddy_config:/config
 
