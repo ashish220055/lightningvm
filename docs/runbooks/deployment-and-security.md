@@ -30,15 +30,15 @@
 3. **Per-Host Agent Credential Lifecycle (Bootstrap -> Agent Exchange):**
    - Operator runs on Control Plane:
      ```bash
-     python backend/scripts/manage_host_credentials.py issue-bootstrap \
-       --agent-identity host-agent-kvm-node-01 --ttl-hours 1
+     python backend/scripts/manage_host_credentials.py bootstrap \
+       --agent-identity host-agent-kvm-node-01 --expires-in-minutes 60
      ```
    - Put the returned one-time `lvm_boot_...` token in Compute Node `/etc/lightningvm/host-agent.env` (`0600`, `lightningvm-agent:lightningvm-agent`) as `LIGHTNINGVM_AGENT_CONTROL_PLANE_TOKEN`.
    - On startup, Host Agent posts `/internal/hosts/register` with its bootstrap token and exchanges it once for a scoped `lvm_agent_...` credential bound to `host_id` + `agent_identity` (persisted `0600` to `credential_state_file`, and old bootstrap token marked consumed/revoked).
    - Rotate or immediately revoke a compromised host credential:
      ```bash
      python backend/scripts/manage_host_credentials.py rotate --host-id <uuid>
-     python backend/scripts/manage_host_credentials.py revoke --host-id <uuid>
+     python backend/scripts/manage_host_credentials.py revoke --host-id <uuid> --credential-id <cred_uuid>
      ```
 
 ---

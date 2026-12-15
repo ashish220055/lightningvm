@@ -61,7 +61,7 @@
 
 1. **Suspected Token, API Key, or Host Credential Compromise:**
    - User API key: revoke via `DELETE /api/v1/api-keys/{id}` (or DB `revoked_at = now()`).
-   - Compromised Host Agent credential: revoke immediately via `python scripts/manage_host_credentials.py revoke --host-id <uuid>` (or `POST /internal/hosts/credentials/revoke`), remove the host from active scheduling (`POST /internal/hosts/{id}/status` with `status=offline`), issue a fresh one-time bootstrap token (`manage_host_credentials.py issue-bootstrap`), rotate the leaf mTLS cert + re-sign from CA (or rotate CA if leaf/CA compromised), and drain/audit running VMs on that host.
+   - Compromised Host Agent credential: revoke immediately via `python scripts/manage_host_credentials.py revoke --host-id <uuid> --credential-id <cred_uuid>` (or `DELETE /internal/hosts/{host_id}/credentials/{credential_id}`), remove the host from active scheduling (`POST /internal/hosts/{id}/status` with `status=offline`), issue a fresh one-time bootstrap token (`python scripts/manage_host_credentials.py bootstrap --agent-identity <agent_identity>`), rotate the leaf mTLS cert + re-sign from CA (or rotate CA if leaf/CA compromised), and drain/audit running VMs on that host.
    - HMAC / JWT compromise: rotate `HOST_AGENT_HMAC_SECRET` / `JWT_SECRET_KEY` and restart Control Plane + Host Agents in lockstep.
 2. **Stuck or Rogue MicroVM:**
    - Terminate via `DELETE /api/v1/vms/{id}`; if host is unreachable, mark host `draining` or `offline` via `POST /internal/hosts/{id}/status` and verify host process cleanup via `ps aux | grep firecracker` on the compute node.

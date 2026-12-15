@@ -93,12 +93,12 @@ Response (`200 OK`):
 }
 ```
 
-### `POST /internal/hosts/credentials/*` (operator `HOST_ADMIN_TOKEN`)
+### Credential Management Endpoints (`/internal/hosts/...`, operator `HOST_ADMIN_TOKEN`)
 Operator credential management endpoints (never accessible via public Caddy ingress or agent credentials):
 - `POST /internal/hosts/credentials/bootstrap`: mints a one-time `lvm_boot_...` token scoped to `agent_identity`.
-- `POST /internal/hosts/credentials/issue`: directly issues a scoped `lvm_agent_...` credential for an existing `host_id`.
-- `POST /internal/hosts/credentials/rotate`: revokes active credentials for `host_id` and issues a replacement `lvm_agent_...` token.
-- `POST /internal/hosts/credentials/revoke`: immediately revokes active credentials for `host_id` (or a specific `credential_id`).
+- `POST /internal/hosts/{host_id}/credentials`: directly issues an additional scoped `lvm_agent_...` credential for an existing `host_id`.
+- `POST /internal/hosts/{host_id}/credentials/rotate`: revokes active credentials for `host_id` and issues a replacement `lvm_agent_...` token.
+- `DELETE /internal/hosts/{host_id}/credentials/{credential_id}`: immediately revokes a specific credential for `host_id`.
 - `GET /internal/hosts/{host_id}/credentials`: lists credential metadata (prefix, type, expiry, revocation status) without exposing raw tokens.
 
 ### `GET /internal/hosts` and `POST /internal/hosts/{host_id}/status`
