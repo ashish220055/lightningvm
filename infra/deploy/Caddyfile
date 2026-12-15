@@ -13,8 +13,13 @@
 	}
 
 	# Never expose private Compute Plane / internal host routes or Prometheus metrics publicly
-	@blocked_internal path /internal/* /metrics /metrics/*
-	respond @blocked_internal 404
+	handle /internal/* {
+		respond 404
+	}
+
+	handle /metrics* {
+		respond 404
+	}
 
 	handle /api/* {
 		reverse_proxy backend:8000
