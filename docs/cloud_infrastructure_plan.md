@@ -285,3 +285,47 @@ Run from an outside network after DNS `A` record points `<your-domain>` to `<CP_
 3. `curl -i https://<your-domain>/internal/hosts` → **`404`**
 4. `nmap -Pn -p 5432,6379,8000,8090,8443,9090,3000 <CP_PUBLIC_IP> <COMPUTE_PUBLIC_IP>` → all closed/filtered externally
 5. Open `https://<your-domain>` in Chrome → log in as demo user → verify simulated banner is **absent** → boot a Firecracker VM → execute `python3 -c "print(1+1)"` → inspect output → stop VM.
+
+---
+
+## 8. Approved Hybrid Plan — Oracle Cloud Role A (`VM.Standard.A1.Flex`) + Local Role B (`/dev/kvm`)
+
+> Selected zero-cost hybrid architecture keeping Role A publicly hosted 24/7 on **Oracle Cloud Infrastructure (OCI) Always Free** and Role B running Firecracker `/dev/kvm` privately on the local Ubuntu 24.04 machine (initiating WireGuard outbound to OCI).
+
+### 8.1 OCI Always Free Verification & Quotas (Checked 2026)
+
+- **Compute (`VM.Standard.A1.Flex` ARM64):**
+  - Always Free monthly pool covers **2 OCPUs and 12 GB RAM** (1,500 OCPU-hours + 9,000 GB-hours/mo across Always Free accounts; historically older tenancies had 4 OCPUs / 24 GB). **Do not configure > 2 OCPUs or > 12 GB RAM** unless your OCI tenancy specifically confirms the legacy quota.
+  - **Home Region Rule:** Always Free compute instances **must** be created in your designated Home Region (`ap-mumbai-1`, `ap-hyderabad-1`, or `eu-frankfurt-1` / US regions). Non-home regions bill at regular rates.
+  - **Capacity Risk (`Out of host capacity`):** `ap-mumbai-1` and `ap-hyderabad-1` often hit temporary ARM64 capacity exhaustion. Upgrading to **Pay As You Go (PAYG)** retains Always Free eligibility as long as resources stay within the free limits, while raising scheduling priority.
+- **Idle Resource Reclamation Policy (Critical):**
+  - OCI may reclaim an Always Free instance if for **7 consecutive days**, all three metrics stay **< 20%**: 95th-percentile CPU utilization (`< 20%`), network utilization (`< 20%`), and (for A1 shapes) memory utilization (`< 20%`). Running PostgreSQL + Redis + Prometheus + Grafana + FastAPI + Caddy keeps active RSS memory comfortably **> 20% on 8 GB RAM** (`~2.0–2.5 GB` / `8 GB` = `25–31%`), avoiding trivial memory-idle reclamation, though low-load CPU/network monitoring remains important.
+- **Storage & Networking:**
+  - **Boot/Block Volume:** **200 GB** Always Free limit (minimum boot volume `47–50 GB` — allocate `50–100 GB` so total stays well below `200 GB`).
+  - **Public IPv4:** **1 ephemeral public IPv4** on the primary VNIC (or single reserved public IPv4 mapped to the active instance) is free; do not leave unattached reserved IPs or provision OCI Load Balancers (`$10+/mo` billable!).
+  - **Outbound Data Transfer:** Up to **10 TB/month** Always Free egress.
+
+### 8.2 Target OCI Role A Configuration
+
+- **Recommended Region:** `ap-mumbai-1` or `ap-hyderabad-1` (lowest latency from India `+05:30` WireGuard peer; verify Always Free home region before registering!). *Alternative if A1 capacity in India is persistently full at signup:* `ap-singapore-1` or `eu-frankfurt-1`.
+- **Shape & Image:** `VM.Standard.A1.Flex`, **Canonical Ubuntu 24.04 Minimal ARM64 (`aarch64`)**, **2 OCPUs**, **8 GB RAM** (safely within `2 OCPU / 12 GB` free allowance AND ensures >20% memory utilization), **80 GB Boot Volume** (`<= 200 GB` pool).
+
+### 8.3 ARM64 Compatibility Verification
+
+| Component | Base Image / Toolchain | ARM64 Verification Evidence | Fix Applied? |
+| :--- | :--- | :--- | :--- |
+| **FastAPI Backend** (`backend/Dockerfile`) | `python:3.12-slim` | `python:3.12-slim` publishes `linux/arm64` manifest; `uv pip install --dry-run --python-platform aarch64-manylinux_2_28 --python-version 3.12 --only-binary :all:` resolved **all 39 dependencies** (`argon2-cffi-bindings`, `asyncpg`, `pydantic-core`, `uvloop`, `httptools`, `websockets`, `cryptography` deps) with zero source compilation needed. | Added `backend/.dockerignore` (`12.2 KB` build context). |
+| **React Frontend** (`frontend/Dockerfile`) | `node:22-alpine` → `nginx:1.27-alpine` | Both base images publish `linux/arm64`; `vite`/`rollup`/`esbuild` have native `linux-arm64-musl` optional packages installed by `npm ci` on ARM64 hardware. | Added `frontend/.dockerignore` (cut context from `162 MB` to `1.46 KB`). |
+| **PostgreSQL 16** | `postgres:16-alpine` | Registry manifest verified: native `linux/arm64` present. | None needed. |
+| **Redis 7** | `redis:7-alpine` | Registry manifest verified: native `linux/arm64` present. | None needed. |
+| **Reverse Proxy** | `caddy:2.9-alpine` | Registry manifest verified: native `linux/arm64` present (use Caddy alone as public ingress; `frontend` Nginx stays Docker-internal only). | None needed. |
+| **Prometheus & Grafana** | `prom/prometheus:v2.55.1`, `grafana/grafana:11.4.0` | Both registry manifests verified: native `linux/arm64` present. | None needed. |
+
+*(Local Windows Docker Desktop lacked QEMU `binfmt` kernel registration for executing foreign ARM64 binaries inside `RUN`, so native ARM64 container execution will be directly verified on the provisioned OCI A1 instance in Stage 3.)*
+
+### 8.4 Cost Protection Checklist
+
+- Allocate **`<= 2 OCPUs`**, **`8–12 GB RAM`** (`8 GB` chosen), and **`80 GB` Boot Volume** (`<= 200 GB` tenancy total, no extra Block Volumes or Volume Backups via OCI paid snapshots — use local cron `backup-postgres.sh`).
+- **Do NOT provision:** OCI Flexible Load Balancer (use Caddy inside VM), OCI Autonomous Database / Managed Redis (run PostgreSQL 16 & Redis 7 in Compose), paid OCI Object Storage beyond free 10–20 GB, extra unattached public IPv4s, or paid NAT Gateways.
+- **Configure OCI Budget Alert (`$1.00 / mo`)** under *Billing & Cost Management → Budgets* right after account creation so any accidental non-free resource triggers immediate email notification.
+
