@@ -1,5 +1,7 @@
 """Security hardening tests for secrets validation, path injection, leakage, and isolation."""
 
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
@@ -25,10 +27,23 @@ def _register_and_login(client: TestClient, email: str) -> dict[str, str]:
 
 def test_production_environment_rejects_default_placeholder_secrets(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
-    """Production settings validator blocks weak, dev, or CI placeholder secrets."""
-    for env_key in ("JWT_SECRET_KEY", "API_KEY_PEPPER", "HOST_AGENT_SHARED_TOKEN"):
+    """Production settings validator blocks weak secrets, HTTP URLs, and missing mTLS certs."""
+    for env_key in (
+        "JWT_SECRET_KEY",
+        "API_KEY_PEPPER",
+        "HOST_AGENT_SHARED_TOKEN",
+        "HOST_ADMIN_TOKEN",
+        "HOST_AGENT_HMAC_SECRET",
+    ):
         monkeypatch.delenv(env_key, raising=False)
+
+    ca_file = tmp_path / "ca.pem"
+    cert_file = tmp_path / "client.pem"
+    key_file = tmp_path / "client.key"
+    for p in (ca_file, cert_file, key_file):
+        p.write_text("dummy", encoding="utf-8")
 
     with pytest.raises(ValidationError):
         Settings(_env_file=None, environment="production")
@@ -42,12 +57,34 @@ def test_production_environment_rejects_default_placeholder_secrets(
             host_agent_shared_token="ci-test-host-agent-token-placeholder",
         )
 
+    # HTTP agent URL rejected in production even with valid secrets and TLS files
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            environment="production",
+            jwt_secret_key="prod-only-very-strong-random-jwt-signing-secret-value-12345",
+            api_key_pepper="prod-only-strong-random-pepper-123456",
+            host_agent_shared_token="prod-only-strong-host-agent-token-123456",
+            host_admin_token="prod-only-strong-host-admin-token-123456",
+            host_agent_hmac_secret="prod-only-strong-hmac-signing-secret-key-12345",
+            host_agent_url="http://10.10.0.2:8090",
+            host_agent_tls_ca_file=ca_file,
+            host_agent_tls_cert_file=cert_file,
+            host_agent_tls_key_file=key_file,
+        )
+
     valid_prod = Settings(
         _env_file=None,
         environment="production",
         jwt_secret_key="prod-only-very-strong-random-jwt-signing-secret-value-12345",
         api_key_pepper="prod-only-strong-random-pepper-123456",
         host_agent_shared_token="prod-only-strong-host-agent-token-123456",
+        host_admin_token="prod-only-strong-host-admin-token-123456",
+        host_agent_hmac_secret="prod-only-strong-hmac-signing-secret-key-12345",
+        host_agent_url="https://10.10.0.2:8090",
+        host_agent_tls_ca_file=ca_file,
+        host_agent_tls_cert_file=cert_file,
+        host_agent_tls_key_file=key_file,
     )
     assert valid_prod.environment == "production"
 

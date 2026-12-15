@@ -3,7 +3,7 @@
 import asyncio
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Header, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -51,6 +51,7 @@ async def create_execution(
     vm_id: UUID,
     payload: CreateExecutionRequest,
     request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_app_settings),
@@ -64,6 +65,7 @@ async def create_execution(
         vm_id=vm_id,
         current_user=current_user,
         payload=payload,
+        idempotency_key=idempotency_key,
         request_id=str(getattr(request.state, "request_id", "")),
         source_ip=get_client_ip(request),
         background_tasks=_get_background_tasks(request),

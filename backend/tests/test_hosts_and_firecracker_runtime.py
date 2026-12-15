@@ -55,19 +55,31 @@ async def test_internal_host_routes_reject_unauthenticated_and_user_tokens(
     )
     assert wrong_auth.status_code == 401
 
+    shared_token_attempt = await client.post(
+        "/internal/hosts/register",
+        headers={"Authorization": "Bearer replace-with-local-dev-host-agent-token"},
+        json=payload,
+    )
+    assert shared_token_attempt.status_code == 401
+
 
 async def test_host_register_heartbeat_and_reconcile(
     client: AsyncClient,
     test_settings: Settings,
 ) -> None:
-    """Host Agent can register, send heartbeats, and reconcile missing VMs."""
-    agent_headers = {
-        "Authorization": f"Bearer {test_settings.host_agent_shared_token.get_secret_value()}"
-    }
+    """Host Agent exchanges bootstrap credential for per-host token, heartbeats, and reconciles."""
+    admin_headers = {"Authorization": f"Bearer {test_settings.host_admin_token.get_secret_value()}"}
+    boot_resp = await client.post(
+        "/internal/hosts/credentials/bootstrap",
+        headers=admin_headers,
+        json={"agent_identity": "agent-kvm-01", "expires_in_minutes": 30},
+    )
+    assert boot_resp.status_code == 201
+    boot_headers = {"Authorization": f"Bearer {boot_resp.json()['token']}"}
 
     reg_resp = await client.post(
         "/internal/hosts/register",
-        headers=agent_headers,
+        headers=boot_headers,
         json={
             "name": "kvm-node-01",
             "agent_identity": "agent-kvm-01",
@@ -80,6 +92,9 @@ async def test_host_register_heartbeat_and_reconcile(
     assert reg_resp.status_code == 200
     host_id = reg_resp.json()["host_id"]
     assert reg_resp.json()["status"] == "online"
+    agent_token = reg_resp.json()["agent_token"]
+    assert agent_token and agent_token.startswith("lvm_agent_")
+    agent_headers = {"Authorization": f"Bearer {agent_token}"}
 
     hb_resp = await client.post(
         f"/internal/hosts/{host_id}/heartbeat",
@@ -165,9 +180,11 @@ async def test_host_register_heartbeat_and_reconcile(
 async def test_firecracker_runtime_adapter_create_stop_and_error_mapping() -> None:
     """FirecrackerRuntimeAdapter communicates over HostAgentClient and maps errors cleanly."""
     seen_auth: list[str] = []
+    seen_headers: list[dict[str, str]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen_auth.append(request.headers.get("Authorization", ""))
+        seen_headers.append(dict(request.headers))
         if request.method == "POST" and request.url.path == "/vms":
             return httpx.Response(
                 201,
@@ -213,6 +230,10 @@ async def test_firecracker_runtime_adapter_create_stop_and_error_mapping() -> No
     assert created.is_simulated is False
     assert stages == ["provisioning", "starting"]
     assert seen_auth[0] == "Bearer secret-agent-token"
+    assert "x-request-signature" in {k.lower() for k in seen_headers[0]}
+    assert "x-request-timestamp" in {k.lower() for k in seen_headers[0]}
+    assert "x-request-nonce" in {k.lower() for k in seen_headers[0]}
+    assert "x-request-id" in {k.lower() for k in seen_headers[0]}
 
     stopped = await adapter.stop_vm(
         RuntimeStopRequest(vm_id=req.vm_id, host_vm_id="fc-123", request_id="req-fc-stop")

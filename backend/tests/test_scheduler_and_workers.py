@@ -41,9 +41,16 @@ async def _register_host(
     total_vcpu: int,
     total_memory_mb: int,
 ) -> str:
+    admin_headers = {"Authorization": f"Bearer {settings.host_admin_token.get_secret_value()}"}
+    boot = await client.post(
+        "/internal/hosts/credentials/bootstrap",
+        headers=admin_headers,
+        json={"agent_identity": agent_identity, "expires_in_minutes": 30},
+    )
+    assert boot.status_code == 201
     resp = await client.post(
         "/internal/hosts/register",
-        headers={"Authorization": f"Bearer {settings.host_agent_shared_token.get_secret_value()}"},
+        headers={"Authorization": f"Bearer {boot.json()['token']}"},
         json={
             "name": name,
             "agent_identity": agent_identity,
@@ -184,8 +191,8 @@ async def test_least_loaded_selection_offline_stale_and_draining_hosts(
 
             # Drain idle-node and mark busy-node offline; existing VM stays runnable,
             # while new placement is rejected.
-            agent_token = custom_settings.host_agent_shared_token.get_secret_value()
-            agent_hdr = {"Authorization": f"Bearer {agent_token}"}
+            admin_token = custom_settings.host_admin_token.get_secret_value()
+            agent_hdr = {"Authorization": f"Bearer {admin_token}"}
             assert (
                 await ac.post(
                     f"/internal/hosts/{idle_id}/status",
@@ -380,6 +387,9 @@ async def test_expiry_reconciliation_workers_and_dashboard_summary(
                             ready_at=past_req + timedelta(seconds=1),
                             expires_at=datetime.now(UTC) - timedelta(seconds=5),
                         )
+                    )
+                    await db.execute(
+                        update(Vm).where(Vm.id == UUID(vm2_id)).values(updated_at=past_req)
                     )
                     await db.execute(
                         update(Host)

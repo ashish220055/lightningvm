@@ -1,5 +1,6 @@
 """Application configuration loaded from environment variables."""
 
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
@@ -53,6 +54,13 @@ class Settings(BaseSettings):
     vm_runtime: Literal["mock", "firecracker"] = "mock"
     host_agent_url: str = "http://localhost:8090"
     host_agent_shared_token: SecretStr = SecretStr("replace-with-local-dev-host-agent-token")
+    host_admin_token: SecretStr = SecretStr("replace-with-local-dev-host-admin-token")
+    host_agent_hmac_secret: SecretStr = SecretStr("replace-with-local-dev-host-hmac-secret-32c")
+    host_agent_tls_ca_file: Path | None = None
+    host_agent_tls_cert_file: Path | None = None
+    host_agent_tls_key_file: Path | None = None
+    allow_insecure_http_agent_in_dev: bool = True
+    host_agent_max_clock_skew_seconds: int = Field(default=60, ge=5, le=300)
     host_heartbeat_timeout_seconds: int = Field(default=30, ge=5)
     enable_background_workers: bool = True
     expiry_worker_interval_seconds: float = Field(default=15.0, gt=0.1)
@@ -90,7 +98,33 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_secrets(self) -> "Settings":
-        """Reject placeholder development or CI secrets when running in production."""
+        """Validate TLS files and reject weak/insecure config in production."""
+        tls_files = (
+            ("HOST_AGENT_TLS_CA_FILE", self.host_agent_tls_ca_file),
+            ("HOST_AGENT_TLS_CERT_FILE", self.host_agent_tls_cert_file),
+            ("HOST_AGENT_TLS_KEY_FILE", self.host_agent_tls_key_file),
+        )
+        for env_name, file_path in tls_files:
+            if file_path is not None:
+                if not file_path.is_file() or not os.access(file_path, os.R_OK):
+                    raise ValueError(f"{env_name} must point to an existing readable file")
+
+        if (self.host_agent_tls_cert_file is None) != (self.host_agent_tls_key_file is None):
+            raise ValueError(
+                "HOST_AGENT_TLS_CERT_FILE and HOST_AGENT_TLS_KEY_FILE must both be set for mTLS"
+            )
+
+        if (
+            self.environment in ("development", "test")
+            and not self.allow_insecure_http_agent_in_dev
+        ):
+            if self.vm_runtime == "firecracker" and not self.host_agent_url.lower().startswith(
+                "https://"
+            ):
+                raise ValueError(
+                    "HOST_AGENT_URL must use https:// when ALLOW_INSECURE_HTTP_AGENT_IN_DEV=false"
+                )
+
         if self.environment == "production":
             disallowed = ("replace-with-local-dev", "change-me", "placeholder", "ci-test")
 
@@ -107,6 +141,29 @@ class Settings(BaseSettings):
             if _is_weak(self.host_agent_shared_token.get_secret_value(), 16):
                 raise ValueError(
                     "HOST_AGENT_SHARED_TOKEN must be a non-default secret in production"
+                )
+            if _is_weak(self.host_admin_token.get_secret_value(), 16):
+                raise ValueError("HOST_ADMIN_TOKEN must be a non-default secret in production")
+            if _is_weak(self.host_agent_hmac_secret.get_secret_value(), 32):
+                raise ValueError(
+                    "HOST_AGENT_HMAC_SECRET must be a non-default >=32 char secret in production"
+                )
+            if (
+                self.host_agent_hmac_secret.get_secret_value()
+                == self.host_agent_shared_token.get_secret_value()
+            ):
+                raise ValueError(
+                    "HOST_AGENT_HMAC_SECRET must be separate from HOST_AGENT_SHARED_TOKEN"
+                )
+            if not self.host_agent_url.lower().startswith("https://"):
+                raise ValueError("HOST_AGENT_URL must use https:// in production")
+            if (
+                self.host_agent_tls_ca_file is None
+                or self.host_agent_tls_cert_file is None
+                or self.host_agent_tls_key_file is None
+            ):
+                raise ValueError(
+                    "HOST_AGENT_TLS_CA_FILE, CERT_FILE, and KEY_FILE are required for mTLS"
                 )
         return self
 

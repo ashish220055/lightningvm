@@ -1,12 +1,14 @@
 """Execution submission, bounded async runtime execution, and cancellation service."""
 
 import asyncio
+import hashlib
 import logging
 from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
@@ -31,6 +33,10 @@ from app.modules.executions.schemas import (
 from app.modules.metrics.service import EXECUTION_DURATION, EXECUTIONS_TOTAL
 
 logger = logging.getLogger(__name__)
+
+
+def _execution_payload_hash(command: str, timeout_seconds: int) -> str:
+    return hashlib.sha256(f"{command}\n{timeout_seconds}".encode()).hexdigest()
 
 
 def _truncate_utf8(text: str | None, max_bytes: int) -> str | None:
@@ -139,6 +145,9 @@ async def run_execution_async(
         if execution.status == "cancelled":
             return
 
+        if result.status == "running":
+            return
+
         final_status = result.status
         if final_status not in ("succeeded", "failed", "timed_out", "cancelled"):
             final_status = "failed"
@@ -169,8 +178,19 @@ async def submit_execution(
     request_id: str,
     source_ip: str | None,
     background_tasks: set[asyncio.Task[None]] | None,
+    idempotency_key: str | None = None,
 ) -> ExecutionAcceptedResponse:
-    """Validate ownership, VM ready state, and payload/timeout limits, then queue execution."""
+    """Validate ownership, VM ready state, idempotency, and queue bounded execution."""
+    normalized_key: str | None = None
+    if idempotency_key is not None:
+        normalized_key = idempotency_key.strip()
+        if not normalized_key or len(normalized_key) > 128:
+            raise AppError(
+                code="INVALID_IDEMPOTENCY_KEY",
+                message="Idempotency-Key must be between 1 and 128 characters",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
     vm = await db.scalar(select(Vm).options(selectinload(Vm.profile)).where(Vm.id == vm_id))
     if vm is None:
         raise AppError(code="VM_NOT_FOUND", message="VM not found", status_code=404)
@@ -188,6 +208,31 @@ async def submit_execution(
             commit=True,
         )
         raise
+
+    payload_hash = _execution_payload_hash(payload.command, payload.timeout_seconds)
+    if normalized_key is not None:
+        existing = await db.scalar(
+            select(Execution).where(
+                Execution.vm_id == vm.id,
+                Execution.idempotency_key == normalized_key,
+            )
+        )
+        if existing is not None:
+            if existing.request_payload_hash != payload_hash:
+                raise AppError(
+                    code="IDEMPOTENCY_CONFLICT",
+                    message="Idempotency-Key was already used with different execution parameters",
+                    status_code=status.HTTP_409_CONFLICT,
+                )
+            return ExecutionAcceptedResponse(
+                id=existing.id,
+                vm_id=existing.vm_id,
+                status=existing.status,
+                status_url=f"{settings.api_prefix.rstrip('/')}/executions/{existing.id}",
+                created_at=existing.created_at,
+                runtime_mode=runtime.runtime_name,
+                is_simulated=runtime.is_simulated,
+            )
 
     if vm.status != "ready":
         raise AppError(
@@ -214,14 +259,46 @@ async def submit_execution(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         )
 
+    target_vm_id = vm.id
     execution = Execution(
-        vm_id=vm.id,
+        vm_id=target_vm_id,
         user_id=vm.user_id,
         status="queued",
         command=payload.command,
+        idempotency_key=normalized_key,
+        request_payload_hash=payload_hash,
     )
     db.add(execution)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError as exc:
+        await db.rollback()
+        if normalized_key is not None:
+            raced = await db.scalar(
+                select(Execution).where(
+                    Execution.vm_id == target_vm_id,
+                    Execution.idempotency_key == normalized_key,
+                )
+            )
+            if raced is not None:
+                if raced.request_payload_hash != payload_hash:
+                    raise AppError(
+                        code="IDEMPOTENCY_CONFLICT",
+                        message=(
+                            "Idempotency-Key was already used with different execution parameters"
+                        ),
+                        status_code=status.HTTP_409_CONFLICT,
+                    ) from exc
+                return ExecutionAcceptedResponse(
+                    id=raced.id,
+                    vm_id=raced.vm_id,
+                    status=raced.status,
+                    status_url=f"{settings.api_prefix.rstrip('/')}/executions/{raced.id}",
+                    created_at=raced.created_at,
+                    runtime_mode=runtime.runtime_name,
+                    is_simulated=runtime.is_simulated,
+                )
+        raise
 
     await record_audit_event(
         db,

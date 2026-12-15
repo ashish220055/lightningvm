@@ -12,6 +12,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     desc,
     func,
 )
@@ -35,6 +36,7 @@ class Execution(Base):
             name="status_valid",
         ),
         CheckConstraint("duration_ms IS NULL OR duration_ms >= 0", name="duration_non_negative"),
+        UniqueConstraint("vm_id", "idempotency_key", name="uq_executions_vm_idempotency"),
         Index("ix_executions_vm_created", "vm_id", desc("created_at")),
         Index("ix_executions_user_created", "user_id", desc("created_at")),
     )
@@ -52,6 +54,8 @@ class Execution(Base):
     )
     status: Mapped[str] = mapped_column(String(20), nullable=False)
     command: Mapped[str] = mapped_column(Text, nullable=False)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    request_payload_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     exit_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
     stdout: Mapped[str | None] = mapped_column(Text, nullable=True)
     stderr: Mapped[str | None] = mapped_column(Text, nullable=True)

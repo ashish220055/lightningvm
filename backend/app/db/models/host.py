@@ -71,6 +71,9 @@ class Host(Base):
     heartbeats: Mapped[list["HostHeartbeat"]] = relationship(
         back_populates="host", cascade="all, delete-orphan", passive_deletes=True
     )
+    credentials: Mapped[list["HostAgentCredential"]] = relationship(
+        back_populates="host", cascade="all, delete-orphan", passive_deletes=True
+    )
 
 
 class HostHeartbeat(Base):
@@ -98,3 +101,40 @@ class HostHeartbeat(Base):
     )
 
     host: Mapped["Host"] = relationship(back_populates="heartbeats")
+
+
+class HostAgentCredential(Base):
+    """Per-host revocable bearer or scoped bootstrap credential for a Host Agent."""
+
+    __tablename__ = "host_agent_credentials"
+    __table_args__ = (
+        CheckConstraint(
+            "credential_type IN ('bootstrap', 'agent')",
+            name="credential_type_valid",
+        ),
+        CheckConstraint(
+            "credential_type != 'agent' OR host_id IS NOT NULL",
+            name="agent_credential_requires_host",
+        ),
+        Index("ix_host_creds_host_type", "host_id", "credential_type"),
+        Index("ix_host_creds_identity_type", "agent_identity", "credential_type"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
+    host_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("hosts.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    agent_identity: Mapped[str] = mapped_column(String(100), nullable=False)
+    credential_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    token_prefix: Mapped[str] = mapped_column(String(24), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    host: Mapped["Host | None"] = relationship(back_populates="credentials")

@@ -13,6 +13,7 @@ from app.config import HostAgentSettings
 from app.control_plane_client import ControlPlaneReporter
 from app.firecracker import AgentOperationError, FirecrackerManager, _resolve_within
 from app.main import create_agent_app
+from tests.test_security_and_idempotency import InMemoryAsyncRedis, _signed_headers
 
 
 def _setup_fake_images(images_dir: Path) -> None:
@@ -145,11 +146,13 @@ def test_allowlist_and_auth_enforcement(tmp_path: Path) -> None:
     settings = HostAgentSettings(
         enable_control_plane_sync=False,
         shared_token="top-secret-agent-token",
+        hmac_secret="agent-hmac-secret-32-chars-minimum!!",
         images_dir=images_dir,
         workspaces_dir=tmp_path / "workspaces",
         firecracker_bin=tmp_path / "missing-fc",
+        require_replay_protection=True,
     )
-    app = create_agent_app(settings)
+    app = create_agent_app(settings, redis_client=InMemoryAsyncRedis())
 
     with TestClient(app) as client:
         assert client.get("/health").status_code == 200
@@ -157,11 +160,8 @@ def test_allowlist_and_auth_enforcement(tmp_path: Path) -> None:
         assert client.get("/vms").status_code == 401
         assert client.get("/vms", headers={"Authorization": "Bearer wrong"}).status_code == 401
 
-        auth = {"Authorization": "Bearer top-secret-agent-token"}
-        bad_profile = client.post(
-            "/vms",
-            headers=auth,
-            json={
+        bad_profile_body = json.dumps(
+            {
                 "vm_id": "vm-1",
                 "request_id": "r1",
                 "profile_name": "arbitrary-huge",
@@ -172,15 +172,23 @@ def test_allowlist_and_auth_enforcement(tmp_path: Path) -> None:
                 "image_version": "1.0.0",
                 "kernel_digest": "sha256:k1",
                 "rootfs_digest": "sha256:r1",
-            },
+            }
+        ).encode("utf-8")
+        bad_profile = client.post(
+            "/vms",
+            content=bad_profile_body,
+            headers=_signed_headers(
+                method="POST",
+                path="/vms",
+                body=bad_profile_body,
+                bearer_token="top-secret-agent-token",
+            ),
         )
         assert bad_profile.status_code == 400
         assert bad_profile.json()["error"]["code"] == "PROFILE_NOT_ALLOWLISTED"
 
-        bad_image = client.post(
-            "/vms",
-            headers=auth,
-            json={
+        bad_image_body = json.dumps(
+            {
                 "vm_id": "vm-1",
                 "request_id": "r2",
                 "profile_name": "small",
@@ -191,7 +199,17 @@ def test_allowlist_and_auth_enforcement(tmp_path: Path) -> None:
                 "image_version": "1.0",
                 "kernel_digest": "sha256:k1",
                 "rootfs_digest": "sha256:r1",
-            },
+            }
+        ).encode("utf-8")
+        bad_image = client.post(
+            "/vms",
+            content=bad_image_body,
+            headers=_signed_headers(
+                method="POST",
+                path="/vms",
+                body=bad_image_body,
+                bearer_token="top-secret-agent-token",
+            ),
         )
         assert bad_image.status_code == 400
         assert bad_image.json()["error"]["code"] == "IMAGE_NOT_ALLOWLISTED"
@@ -212,10 +230,12 @@ def test_fake_firecracker_lifecycle_crash_and_reconciliation() -> None:
         settings = HostAgentSettings(
             enable_control_plane_sync=False,
             shared_token="agent-token",
+            hmac_secret="agent-hmac-secret-32-chars-minimum!!",
             images_dir=images_dir,
             workspaces_dir=workspaces_dir,
             firecracker_bin=fc_bin,
             guest_ready_timeout_seconds=3.0,
+            require_replay_protection=True,
         )
 
         # Seed an orphaned workspace directory before startup
@@ -226,16 +246,13 @@ def test_fake_firecracker_lifecycle_crash_and_reconciliation() -> None:
             encoding="utf-8",
         )
 
-        app = create_agent_app(settings)
-        auth = {"Authorization": "Bearer agent-token"}
+        app = create_agent_app(settings, redis_client=InMemoryAsyncRedis())
         with TestClient(app) as client:
             # Orphan cleaned up on startup
             assert not orphan.exists()
 
-            create_resp = client.post(
-                "/vms",
-                headers=auth,
-                json={
+            create_body = json.dumps(
+                {
                     "vm_id": "11111111-1111-4111-8111-111111111111",
                     "request_id": "req-1",
                     "profile_name": "small",
@@ -246,37 +263,60 @@ def test_fake_firecracker_lifecycle_crash_and_reconciliation() -> None:
                     "image_version": "1.0.0",
                     "kernel_digest": "sha256:k1",
                     "rootfs_digest": "sha256:r1",
-                },
+                }
+            ).encode("utf-8")
+            create_resp = client.post(
+                "/vms",
+                content=create_body,
+                headers=_signed_headers(
+                    method="POST", path="/vms", body=create_body, bearer_token="agent-token"
+                ),
             )
             assert create_resp.status_code == 201, create_resp.text
             host_vm_id = create_resp.json()["host_vm_id"]
             assert (workspaces_dir / host_vm_id).is_dir()
 
-            listed = client.get("/vms", headers=auth).json()
+            listed = client.get(
+                "/vms",
+                headers=_signed_headers(method="GET", path="/vms", bearer_token="agent-token"),
+            ).json()
             assert len(listed) == 1
             assert listed[0]["host_vm_id"] == host_vm_id
 
-            exec_resp = client.post(
-                f"/vms/{host_vm_id}/executions",
-                headers=auth,
-                json={
+            exec_body = json.dumps(
+                {
                     "execution_id": "exec-1",
                     "command": "echo hello-vsock",
                     "timeout_seconds": 5,
                     "max_output_bytes": 4096,
-                },
+                }
+            ).encode("utf-8")
+            exec_path = f"/vms/{host_vm_id}/executions"
+            exec_resp = client.post(
+                exec_path,
+                content=exec_body,
+                headers=_signed_headers(
+                    method="POST", path=exec_path, body=exec_body, bearer_token="agent-token"
+                ),
             )
             assert exec_resp.status_code == 200
             assert exec_resp.json()["stdout"] == "hello-vsock\n"
 
+            cancel_path = f"/vms/{host_vm_id}/executions/exec-1/cancel"
             cancel_resp = client.post(
-                f"/vms/{host_vm_id}/executions/exec-1/cancel",
-                headers=auth,
+                cancel_path,
+                headers=_signed_headers(
+                    method="POST", path=cancel_path, bearer_token="agent-token"
+                ),
             )
             assert cancel_resp.status_code == 200
             assert cancel_resp.json()["found"] is True
 
-            del_resp = client.delete(f"/vms/{host_vm_id}", headers=auth)
+            del_path = f"/vms/{host_vm_id}"
+            del_resp = client.delete(
+                del_path,
+                headers=_signed_headers(method="DELETE", path=del_path, bearer_token="agent-token"),
+            )
             assert del_resp.status_code == 200
             assert del_resp.json()["cleaned_up"] is True
             assert not (workspaces_dir / host_vm_id).exists()
@@ -286,16 +326,18 @@ def test_fake_firecracker_lifecycle_crash_and_reconciliation() -> None:
         crash_settings = HostAgentSettings(
             enable_control_plane_sync=False,
             shared_token="agent-token",
+            hmac_secret="agent-hmac-secret-32-chars-minimum!!",
             images_dir=images_dir,
             workspaces_dir=workspaces_dir,
             firecracker_bin=crash_bin,
             guest_ready_timeout_seconds=2.0,
+            require_replay_protection=True,
         )
-        with TestClient(create_agent_app(crash_settings)) as client:
-            fail_resp = client.post(
-                "/vms",
-                headers=auth,
-                json={
+        with TestClient(
+            create_agent_app(crash_settings, redis_client=InMemoryAsyncRedis())
+        ) as client:
+            crash_body = json.dumps(
+                {
                     "vm_id": "22222222-2222-4222-8222-222222222222",
                     "request_id": "req-crash",
                     "profile_name": "small",
@@ -306,11 +348,21 @@ def test_fake_firecracker_lifecycle_crash_and_reconciliation() -> None:
                     "image_version": "1.0.0",
                     "kernel_digest": "sha256:k1",
                     "rootfs_digest": "sha256:r1",
-                },
+                }
+            ).encode("utf-8")
+            fail_resp = client.post(
+                "/vms",
+                content=crash_body,
+                headers=_signed_headers(
+                    method="POST", path="/vms", body=crash_body, bearer_token="agent-token"
+                ),
             )
             assert fail_resp.status_code == 500
             assert fail_resp.json()["error"]["code"] == "FIRECRACKER_EXITED"
-            assert list(workspaces_dir.iterdir()) == []
+            vm_dirs = [
+                p for p in workspaces_dir.iterdir() if not p.name.startswith("host_agent_state.db")
+            ]
+            assert vm_dirs == []
 
 
 async def test_reporter_register_and_reconcile_calls_control_plane(tmp_path: Path) -> None:

@@ -156,7 +156,7 @@ def decode_token(
 
 
 def hash_api_key(raw_key: str, pepper: str) -> str:
-    """Hash a high-entropy API key using HMAC-SHA256 with the server pepper."""
+    """Hash a high-entropy token or API key using HMAC-SHA256 with the server pepper."""
     return hmac.new(
         pepper.encode("utf-8"),
         raw_key.encode("utf-8"),
@@ -164,9 +164,15 @@ def hash_api_key(raw_key: str, pepper: str) -> str:
     ).hexdigest()
 
 
+def generate_prefixed_token(prefix: str, pepper: str) -> tuple[str, str, str]:
+    """Generate a high-entropy bearer token and return (raw_token, token_prefix, token_hash)."""
+    raw_token = f"{prefix}{secrets.token_urlsafe(32)}"
+    token_prefix = raw_token[:16]
+    token_hash = hash_api_key(raw_token, pepper)
+    return raw_token, token_prefix, token_hash
+
+
 def generate_api_key(pepper: str) -> tuple[str, str, str]:
-    """Generate a new API key and return (raw_key, key_prefix, key_hash)."""
-    raw_key = f"{API_KEY_RAW_PREFIX}{secrets.token_urlsafe(32)}"
-    key_prefix = raw_key[:12]
-    key_hash = hash_api_key(raw_key, pepper)
-    return raw_key, key_prefix, key_hash
+    """Generate a new user API key and return (raw_key, key_prefix, key_hash)."""
+    raw_key, _, key_hash = generate_prefixed_token(API_KEY_RAW_PREFIX, pepper)
+    return raw_key, raw_key[:12], key_hash

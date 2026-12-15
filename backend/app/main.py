@@ -42,6 +42,10 @@ def _build_runtime_adapter(settings: Settings) -> VMRuntimeAdapter:
     client = HostAgentClient(
         base_url=settings.host_agent_url,
         shared_token=settings.host_agent_shared_token.get_secret_value(),
+        hmac_secret=settings.host_agent_hmac_secret.get_secret_value(),
+        tls_ca_file=settings.host_agent_tls_ca_file,
+        tls_cert_file=settings.host_agent_tls_cert_file,
+        tls_key_file=settings.host_agent_tls_key_file,
     )
     return FirecrackerRuntimeAdapter(client)
 

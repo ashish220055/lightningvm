@@ -26,6 +26,41 @@ class HostRegisterResponse(BaseModel):
     agent_identity: str
     status: str
     heartbeat_interval_seconds: int
+    credential_id: UUID | None = None
+    agent_token: str | None = None
+
+
+class IssueBootstrapCredentialRequest(BaseModel):
+    """Operator request to mint a one-time scoped bootstrap token for an agent identity."""
+
+    agent_identity: str = Field(min_length=1, max_length=100)
+    expires_in_minutes: int = Field(default=60, ge=1, le=1440)
+
+
+class IssueHostCredentialRequest(BaseModel):
+    """Operator request to issue or rotate a per-host agent credential."""
+
+    expires_in_days: int | None = Field(default=90, ge=1, le=365)
+
+
+class HostCredentialMetadataResponse(BaseModel):
+    """Metadata for a stored host credential (raw secret never returned here)."""
+
+    id: UUID
+    host_id: UUID | None
+    agent_identity: str
+    credential_type: Literal["bootstrap", "agent"]
+    token_prefix: str
+    expires_at: datetime | None
+    revoked_at: datetime | None
+    last_used_at: datetime | None
+    created_at: datetime
+
+
+class HostCredentialIssuedResponse(HostCredentialMetadataResponse):
+    """One-time credential creation/rotation response including the raw secret."""
+
+    token: str
 
 
 class HostHeartbeatRequest(BaseModel):
