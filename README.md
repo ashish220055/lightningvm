@@ -2,7 +2,7 @@
 
 On-demand isolated Linux microVM provisioning and bounded code-execution platform built with **FastAPI**, **PostgreSQL**, **Redis**, **React**, and **Firecracker**.
 
-> **Current Status:** **Milestone 6 (Least-Loaded Scheduler, Capacity Accounting & Background Workers)** complete. Control Plane supports atomic PostgreSQL host reservations (`SELECT ... FOR UPDATE`), exact-once capacity release (`capacity_reserved` flag), stale/offline/draining host filtering, periodic TTL expiry & cluster reconciliation workers, and `GET /api/v1/dashboard/summary`. React frontend and WebSocket live updates arrive in Milestone 7.
+> **Current Status:** **Milestone 7 (Frontend Dashboard & Live Demo Experience)** complete. Control Plane REST APIs, Redis pub/sub WebSocket stream (`/api/v1/ws/vms`), and React + TypeScript + Tailwind CSS dashboard (`frontend/`) are implemented and tested end-to-end with automatic polling fallback and an explicit non-dismissible simulated-runtime banner when `is_simulated=true`. Prewarmed pool, real KVM benchmarks, threat model, and public deployment arrive in Milestone 8.
 
 ---
 
@@ -82,9 +82,15 @@ pip install -e "./backend[dev]"
 cd backend
 alembic upgrade head
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+
+# 4. In another terminal, install and run the React frontend dashboard
+cd frontend
+npm install
+npm run dev
 ```
 
 Verify endpoints:
+- `http://localhost:5173` -> LightningVM React Dashboard (proxying `/api`, `/api/v1/ws/vms`, `/health`, `/metrics` to `:8000`)
 - `GET http://localhost:8000/health/live` -> `{"status": "alive"}`
 - `GET http://localhost:8000/health/ready` -> `{"status": "ready", "checks": {"database": "ok", "redis": "ok"}}`
 - `GET http://localhost:8000/metrics` -> Prometheus text exposition
@@ -116,5 +122,5 @@ Commit after coherent, verified units of work using clear prefixes (`docs:`, `ch
 | 4 | Real Firecracker host, images, Host Agent, guest readiness | Completed (verified live on `/dev/kvm`) |
 | 5 | Guest execution over vsock with bounded limits | Completed (verified live on `/dev/kvm`) |
 | 6 | Scheduler, atomic reservations, expiry & reconciliation | Completed |
-| 7 | React frontend dashboard & WebSocket updates | Pending |
+| 7 | React frontend dashboard & WebSocket updates | Completed |
 | 8 | Prewarmed pool, benchmarks, threat model, public deployment | Pending |

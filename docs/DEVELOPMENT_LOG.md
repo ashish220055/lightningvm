@@ -74,3 +74,9 @@ A chronological record of meaningful milestone work. Does not replace the three 
 - Implemented TTL expiry (`expire_due_vms_once`) and cluster reconciliation (`reconcile_cluster_once`) workers (`app/modules/scheduler/workers.py`), wired into `app/main.py` lifespan.
 - Added `GET /internal/hosts`, `POST /internal/hosts/{host_id}/status`, and `GET /api/v1/dashboard/summary`.
 - Added concurrency, multi-host, draining, and worker tests in `backend/tests/test_scheduler_and_workers.py` (`106 passed`).
+
+## 2026-12-15 — Milestone 7: Frontend & Live Demo Experience
+- Implemented user-scoped Redis pub/sub + authenticated `WS /api/v1/ws/vms` (`backend/app/websocket/`) wired to VM lifecycle service handlers and scheduler expiry/reconciliation background workers.
+- Added `GET /api/v1/vms/{vm_id}/executions` and `backend/tests/test_websocket.py`.
+- Built complete `frontend/` SPA in React + TypeScript + Vite + Tailwind CSS: AuthContext with JWT refresh rotation, `useVmUpdates` WebSocket-to-polling fallback hook, Dashboard with p50/p95 `LatencyChart`, VMs launch/list/pagination view, VM Detail view with event timeline & bounded Execution Console, API Keys view with one-time reveal, and prominent simulated-runtime banner whenever `is_simulated=true`.
+- Added Vitest + React Testing Library flow tests (`frontend/src/test/App.test.tsx`) and `frontend-lint-and-build` CI job.

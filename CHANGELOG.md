@@ -7,7 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
-- **Milestone 6:** Scheduler, capacity accounting, and background workers:
+- **Milestone 7:** Frontend dashboard and real-time WebSocket updates:
+  - Added Redis pub/sub publisher (`backend/app/websocket/pubsub.py`) and authenticated WebSocket endpoint `WS /api/v1/ws/vms` (`backend/app/websocket/router.py`), wired into VM lifecycle transitions and expiry/reconciliation background workers.
+  - Added `GET /api/v1/vms/{vm_id}/executions` (`backend/app/modules/executions/`) for VM execution history listing and added `backend/tests/test_websocket.py`.
+  - Built `frontend/` with React, TypeScript, Vite, Tailwind CSS, and React Router (`AuthContext`, `apiClient` with Bearer JWT refresh rotation & error envelope parsing, `useVmUpdates` WebSocket hook with exponential reconnect and automatic HTTP polling fallback).
+  - Implemented `LoginPage`, `RegisterPage`, `DashboardPage` (with `LatencyChart` for p50/p95 provisioning latency), `VmsPage` (launch form + cursor-paginated fleet), `VmDetailPage` (event timeline + bounded execution console + stop/cancel), `ApiKeysPage` (one-time reveal & revocation), and a non-dismissible simulated-runtime banner whenever `is_simulated=true`.
+  - Added Vitest + React Testing Library test suite (`frontend/src/test/App.test.tsx`) and CI job `frontend-lint-and-build` in `.github/workflows/ci.yml`.
+
+### Milestone 6
   - Alembic migration `0003_add_vm_capacity_reserved` adding `vms.capacity_reserved` for exact-once idempotent capacity release.
   - Least-loaded host scheduler (`app/modules/scheduler/service.py`) using `SELECT ... FOR UPDATE`, filtering `online` hosts with fresh heartbeats, and integrating cleanly with VM creation, provisioning failure cleanup, and deletion.
   - Periodic TTL expiry worker (`expire_due_vms_once`) and cluster reconciliation worker (`reconcile_cluster_once`) handling stale hosts, orphaned/stuck VMs, and host reservation drift (`app/modules/scheduler/workers.py`).

@@ -1,6 +1,6 @@
 # LightningVM — API Documentation
 
-> **Status:** Milestone 6 (All backend Control Plane APIs — auth, API keys, profiles/images, VM lifecycle, bounded guest execution, least-loaded scheduler, expiry/reconciliation workers, and `/api/v1/dashboard/summary` — live; React frontend and WebSocket live stream arrive in Milestone 7).
+> **Status:** Milestone 7 (Full Control Plane REST + WebSocket APIs and React + TypeScript + Tailwind CSS dashboard implemented and tested; prewarmed pool, latency benchmarks, threat model, and final deployment arrive in Milestone 8).
 > Normative API contract: [`implementation_plan.md` §3](../implementation_plan.md#3-api-contract) and [`docs/host_agent_protocol.md`](host_agent_protocol.md).
 
 ---
@@ -138,12 +138,16 @@ Private endpoints protected by `Authorization: Bearer <HOST_AGENT_SHARED_TOKEN>`
 
 ### Bounded Guest Executions
 - `POST /api/v1/vms/{vm_id}/executions` (`202 Accepted`): Enforces VM ownership, requires `vm.status == "ready"` (`409 VM_NOT_READY`), validates command byte size (`413 COMMAND_TOO_LARGE`) and profile max execution timeout (`422 INVALID_EXECUTION_TIMEOUT`), queues execution, and runs asynchronously via the active runtime adapter.
+- `GET /api/v1/vms/{vm_id}/executions` (`200 OK`): Enforces VM ownership and returns recent executions on that VM ordered newest-first.
 - `GET /api/v1/executions/{execution_id}` (`200 OK`): Enforces ownership (`403 FORBIDDEN` across users) and returns `status` (`queued | running | succeeded | failed | timed_out | cancelled`), `exit_code`, bounded `stdout`/`stderr`, `duration_ms`, timestamps, and `runtime_mode` / `is_simulated`.
 - `POST /api/v1/executions/{execution_id}/cancel` (`202 Accepted`): Enforces ownership and requests process-group cancellation on queued/running executions.
 
 ---
 
-## Milestone 6 Endpoints (`/api/v1/`)
+## Milestone 6 & 7 Endpoints (`/api/v1/`)
 
 ### Dashboard Summary
 - `GET /api/v1/dashboard/summary` (`200 OK`): Returns the caller's aggregate VM counts (`active_vm_count`, `total_vm_count`), execution counts, provisioning latency `p50` / `p95` (ms) + sample count, and `runtime_mode` / `is_simulated`.
+
+### Live VM Lifecycle WebSocket
+- `WS /api/v1/ws/vms?token=<access_token>`: Authenticates a non-revoked user access JWT (`4001`/`1008` policy close when missing/invalid/revoked), subscribes to Redis pub/sub channel `lightningvm:vm_events:{user_id}`, emits `{"type": "connected", "user_id": "..."}` and sanitized `{"type": "vm.status_changed", "vm_id": "...", "status": "...", "from_status": "...", "event_type": "...", "runtime_mode": "...", "is_simulated": bool, "timestamp": "..."}` frames, and responds to `"ping"` with `{"type": "pong"}`. Clients fall back to HTTP polling when disconnected.
