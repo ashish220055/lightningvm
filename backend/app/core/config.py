@@ -54,6 +54,10 @@ class Settings(BaseSettings):
     host_agent_url: str = "http://localhost:8090"
     host_agent_shared_token: SecretStr = SecretStr("replace-with-local-dev-host-agent-token")
     host_heartbeat_timeout_seconds: int = Field(default=30, ge=5)
+    enable_background_workers: bool = True
+    expiry_worker_interval_seconds: float = Field(default=15.0, gt=0.1)
+    reconciler_worker_interval_seconds: float = Field(default=30.0, gt=0.1)
+    provisioning_timeout_seconds: int = Field(default=120, ge=5)
 
     # Quotas & Execution guardrails
     default_user_max_concurrent_vms: int = Field(default=2, ge=1)

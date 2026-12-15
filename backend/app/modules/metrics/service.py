@@ -59,3 +59,23 @@ EXECUTION_DURATION = Histogram(
     labelnames=("runtime_mode",),
     registry=METRICS_REGISTRY,
 )
+
+SCHEDULER_PLACEMENTS_TOTAL = Counter(
+    "lightningvm_scheduler_placements_total",
+    "Total host scheduling attempts by outcome",
+    labelnames=("outcome",),
+    registry=METRICS_REGISTRY,
+)
+
+VM_EXPIRATIONS_TOTAL = Counter(
+    "lightningvm_vm_expirations_total",
+    "Total VMs cleaned up by the TTL expiry worker",
+    registry=METRICS_REGISTRY,
+)
+
+VM_RECONCILIATIONS_TOTAL = Counter(
+    "lightningvm_vm_reconciliations_total",
+    "Total orphaned VMs or capacity drifts repaired by reconciliation",
+    labelnames=("reason",),
+    registry=METRICS_REGISTRY,
+)

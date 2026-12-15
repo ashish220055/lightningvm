@@ -19,7 +19,10 @@ from app.modules.hosts.schemas import (
     HostReconcileResponse,
     HostRegisterRequest,
     HostRegisterResponse,
+    HostStatusUpdateRequest,
+    HostSummaryResponse,
 )
+from app.modules.scheduler.service import release_vm_capacity
 from app.modules.vms.state_machine import transition_vm_state
 
 NON_TERMINAL_VM_STATUSES = ("queued", "provisioning", "starting", "ready", "stopping")
@@ -161,8 +164,7 @@ async def reconcile_host_vms(
             event_type="vm.reconciled_stopped",
             details={"host_id": str(host.id)},
         )
-        host.reserved_vcpu = max(0, host.reserved_vcpu - vm.profile.vcpu)
-        host.reserved_memory_mb = max(0, host.reserved_memory_mb - vm.profile.memory_mb)
+        await release_vm_capacity(db, vm_id=vm.id)
         reconciled_ids.append(vm.id)
 
     if reconciled_ids:
@@ -177,3 +179,63 @@ async def reconcile_host_vms(
 
     await db.commit()
     return HostReconcileResponse(host_id=host.id, reconciled_missing_vm_ids=reconciled_ids)
+
+
+async def list_hosts(db: AsyncSession) -> list[HostSummaryResponse]:
+    """Return all registered hosts ordered by name."""
+    hosts = (await db.scalars(select(Host).order_by(Host.name.asc()))).all()
+    return [
+        HostSummaryResponse(
+            id=h.id,
+            name=h.name,
+            agent_identity=h.agent_identity,
+            status=h.status,
+            total_vcpu=h.total_vcpu,
+            total_memory_mb=h.total_memory_mb,
+            reserved_vcpu=h.reserved_vcpu,
+            reserved_memory_mb=h.reserved_memory_mb,
+            last_heartbeat_at=h.last_heartbeat_at,
+        )
+        for h in hosts
+    ]
+
+
+async def update_host_status(
+    db: AsyncSession,
+    host_id: UUID,
+    payload: HostStatusUpdateRequest,
+    *,
+    source_ip: str | None,
+) -> HostSummaryResponse:
+    """Update a compute host's operational status (online, offline, draining, maintenance)."""
+    host = await db.get(Host, host_id)
+    if host is None:
+        raise AppError(
+            code="HOST_NOT_FOUND",
+            message="Compute host not found",
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+
+    previous_status = host.status
+    host.status = payload.status
+    await record_audit_event(
+        db,
+        action="host.status_changed",
+        resource_type="host",
+        resource_id=host.id,
+        details={"from_status": previous_status, "to_status": payload.status},
+        source_ip=source_ip,
+    )
+    await db.commit()
+    await db.refresh(host)
+    return HostSummaryResponse(
+        id=host.id,
+        name=host.name,
+        agent_identity=host.agent_identity,
+        status=host.status,
+        total_vcpu=host.total_vcpu,
+        total_memory_mb=host.total_memory_mb,
+        reserved_vcpu=host.reserved_vcpu,
+        reserved_memory_mb=host.reserved_memory_mb,
+        last_heartbeat_at=host.last_heartbeat_at,
+    )

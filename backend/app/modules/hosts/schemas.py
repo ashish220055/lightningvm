@@ -55,3 +55,23 @@ class HostReconcileResponse(BaseModel):
 
     host_id: UUID
     reconciled_missing_vm_ids: list[UUID]
+
+
+class HostStatusUpdateRequest(BaseModel):
+    """Operational host status transition payload."""
+
+    status: Literal["online", "offline", "draining", "maintenance"]
+
+
+class HostSummaryResponse(BaseModel):
+    """Host capacity and operational health summary."""
+
+    id: UUID
+    name: str
+    agent_identity: str
+    status: str
+    total_vcpu: int
+    total_memory_mb: int
+    reserved_vcpu: int
+    reserved_memory_mb: int
+    last_heartbeat_at: datetime | None

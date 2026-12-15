@@ -17,11 +17,15 @@ from app.modules.hosts.schemas import (
     HostReconcileResponse,
     HostRegisterRequest,
     HostRegisterResponse,
+    HostStatusUpdateRequest,
+    HostSummaryResponse,
 )
 from app.modules.hosts.service import (
+    list_hosts,
     reconcile_host_vms,
     record_host_heartbeat,
     register_host,
+    update_host_status,
 )
 
 router = APIRouter(prefix="/internal/hosts", tags=["internal-hosts"])
@@ -95,3 +99,30 @@ async def reconcile(
 ) -> HostReconcileResponse:
     """Reconcile Control Plane VMs against a Host Agent's local VM inventory."""
     return await reconcile_host_vms(db, host_id, payload, source_ip=get_client_ip(request))
+
+
+@router.get(
+    "",
+    response_model=list[HostSummaryResponse],
+    dependencies=[Depends(verify_host_agent_token)],
+    include_in_schema=False,
+)
+async def get_hosts(db: AsyncSession = Depends(get_db)) -> list[HostSummaryResponse]:
+    """List registered compute hosts and their capacity reservations."""
+    return await list_hosts(db)
+
+
+@router.post(
+    "/{host_id}/status",
+    response_model=HostSummaryResponse,
+    dependencies=[Depends(verify_host_agent_token)],
+    include_in_schema=False,
+)
+async def set_host_status(
+    host_id: UUID,
+    payload: HostStatusUpdateRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> HostSummaryResponse:
+    """Transition host operational status (online, offline, draining, maintenance)."""
+    return await update_host_status(db, host_id, payload, source_ip=get_client_ip(request))
