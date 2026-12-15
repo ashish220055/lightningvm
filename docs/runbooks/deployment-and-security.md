@@ -86,6 +86,62 @@ Verify from an external client:
 
 ---
 
-## 4. Environment Honesty Note
+## 4. Production Recovery & Operations Procedures
 
-In the current local workstation setup (Windows + local Docker Desktop + WSL2 Ubuntu 24.04 `/dev/kvm`), no external VPS/domain/DNS is provisioned, so this runbook & Compose/Caddy stack has been prepared and container-verified without claiming an active external public URL.
+### Control Plane (EC2) Reboot & Docker Compose Recovery
+- Verify systemd brought WireGuard and Docker online:
+  ```bash
+  sudo systemctl status wg-quick@wg0 docker --no-pager
+  cd /opt/lightningvm/infra/deploy && sudo docker compose -f docker-compose.prod.yml ps
+  curl -fsS https://lightningvm.duckdns.org/health/ready
+  ```
+- Recreate or recover unhealthy containers without losing persistent Postgres/Redis/Caddy volumes:
+  ```bash
+  cd /opt/lightningvm/infra/deploy && sudo docker compose -f docker-compose.prod.yml up -d
+  ```
+
+### WireGuard Tunnel & Compute Node Recovery
+- **On Control Plane (EC2):** `sudo wg show` (verify peer handshake and `10.80.0.2/32`) and `sudo systemctl restart wg-quick@wg0` if needed.
+- **On Local Compute Node (WSL2 Ubuntu):**
+  ```bash
+  sudo systemctl restart wg-quick@wg0
+  ping -c 3 10.80.0.1
+  ```
+
+### Host Agent Service Recovery
+- Restart the systemd-managed compute agent cleanly (it adopts still-running Firecracker PIDs under `/var/lib/lightningvm/workspaces` via `reconcile_on_startup` and re-syncs with EC2 `/internal/hosts/{id}/reconcile`):
+  ```bash
+  sudo systemctl restart lightningvm-host-agent
+  sudo systemctl status lightningvm-host-agent --no-pager
+  ```
+
+### PostgreSQL Backup & Restore Procedure
+- Daily automated backup runs at `02:30 UTC` via `/etc/cron.d/lightningvm-backup` running `infra/deploy/backup-postgres.sh` (output written with `0600` permissions in `/var/backups/lightningvm`, 14-day retention).
+- **Non-destructive restore verification (safe for live prod):**
+  ```bash
+  sudo /opt/lightningvm/infra/deploy/restore-postgres.sh /var/backups/lightningvm/<dump>.sql.gz --target-db lightningvm_restore_test
+  ```
+- **Disaster restore into production DB** (stop `backend` first so schema locks don't collide):
+  ```bash
+  cd /opt/lightningvm/infra/deploy
+  sudo docker compose -f docker-compose.prod.yml stop backend
+  sudo ./restore-postgres.sh /var/backups/lightningvm/<dump>.sql.gz --confirm-prod-restore
+  sudo docker compose -f docker-compose.prod.yml start backend
+  ```
+
+### Stuck VM & Orphaned Workspace Cleanup
+- Background reconciler + expiry workers automatically sweep expired `ready` VMs (`expires_at <= now`) and orphaned/timed-out VMs every `15s`/`30s`.
+- If a VM remains stuck after an unplanned host crash:
+  1. Ensure Host Agent restarted (`sudo systemctl restart lightningvm-host-agent`), which prunes dead PIDs on startup.
+  2. Wait 30–60s for Control Plane `reconcile_cluster_once` to transition orphaned rows and repair `hosts.reserved_vcpu` / `reserved_memory_mb`.
+  3. Inspect leftover Firecracker processes/workspaces on the compute host (`pgrep -a firecracker`, `sudo ls -la /var/lib/lightningvm/workspaces`).
+
+### Log Rotation & Secret Hygiene
+- EC2 Docker daemon rotates container logs (`max-size: 20m`, `max-file: 5` via `/etc/docker/daemon.json`), and `/etc/logrotate.d/lightningvm` rotates `/var/log/lightningvm*.log`.
+- Structured JSON logging in `backend/app/core/logging.py` recursively masks `password`, `secret`, `token`, `api_key`, `pepper`, `authorization`, `credential`, and `private_key` fields as `[REDACTED]`.
+
+---
+
+## 5. Deployment Reference
+
+The live hybrid production deployment runs the Control Plane on AWS EC2 `t4g.small` (`lightningvm.duckdns.org`, `16.179.219.20`) and the KVM/Firecracker Compute Plane on a privately connected local WSL2 Ubuntu 24.04 machine over WireGuard (`10.80.0.1` <-> `10.80.0.2`).
