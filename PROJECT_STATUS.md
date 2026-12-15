@@ -6,14 +6,14 @@
   - Milestones 1–7 + Milestone 8:
   - `0004_add_prewarmed_pool` Alembic migration + `PrewarmedVm` model (`backend/app/db/models/pool.py`) and `backend/app/modules/pool/service.py` (atomic `FOR UPDATE SKIP LOCKED` checkout, cold-boot fallback, background replenisher, capacity reconciliation).
   - `Settings.validate_production_secrets`, [`docs/threat_model.md`](docs/threat_model.md), and `backend/tests/test_security_hardening.py` + `backend/tests/test_prewarmed_pool.py`.
-  - Benchmark tools (`benchmarks/scripts/`) and measured 100-sample report ([`benchmarks/reports/benchmark-report.md`](benchmarks/reports/benchmark-report.md)): real Firecracker `/dev/kvm` cold boot (`p50 = 1498.34 ms`, `p95 = 2068.81 ms`), Firecracker snapshot restore (`p50 = 25.69 ms`, 24/25 succeeded), vsock guest exec (`p50 = 19.51 ms`), and Control Plane prewarmed pool checkout (`p50 = 33.78 ms`, `p95 = 55.89 ms`).
+  - Benchmark tools (`benchmarks/scripts/`) and measured 100-sample report ([`benchmarks/reports/benchmark-report.md`](benchmarks/reports/benchmark-report.md)): real Firecracker `/dev/kvm` cold boot (`p50 = 1471.10 ms`, `p95 = 1802.80 ms`), Firecracker snapshot restore (`p50 = 25.35 ms`, `25/25` succeeded after fixing `fc-src.vsock` cleanup bug), vsock guest exec (`p50 = 18.78 ms`), and Control Plane prewarmed pool checkout (`p50 = 33.78 ms`, `p95 = 55.89 ms`).
   - Prometheus (`infra/prometheus/`), Grafana (`infra/grafana/`), `frontend/Dockerfile`, Caddy TLS + `infra/deploy/docker-compose.prod.yml`, `backup-postgres.sh`, `bootstrap_demo_user.py`, [`docs/runbooks/deployment-and-security.md`](docs/runbooks/deployment-and-security.md), and CI `container-builds`.
 - **Database migration status:** `0004_add_prewarmed_pool` applied at `head`; `alembic check` passes.
 - **Test status:**
-  - `backend`: `ruff format --check`, `ruff check`, `alembic check`, and `pytest -v` verified at Milestone 8 completion (see completion report).
-  - `frontend`: `tsc --noEmit`, `vitest run` (`4 passed`), `vite build` verified.
-  - `host-agent` (WSL2 Ubuntu 24.04 `/dev/kvm`): `ruff check`, `ruff format --check`, `pytest -v -rs` → **5 passed** (live KVM Firecracker boot & vsock exec).
-- **Current Git branch and latest commit:** Merging `feat/milestone-8-pool-benchmarks-deploy` into `main`.
+  - `backend`: `ruff format --check`, `ruff check`, `alembic check`, and `pytest -v` → **110 passed** (against PostgreSQL 16 + Redis 7 + `MockRuntimeAdapter` / HTTP transport mocks).
+  - `frontend`: `tsc --noEmit`, `vitest run` (**4 passed** with mocked `fetch`/`WebSocket`), `vite build` passed.
+  - `host-agent` (WSL2 Ubuntu 24.04 `/dev/kvm`): `ruff check`, `pytest -v -rs` → **5 passed** (real `/dev/kvm` Firecracker boot, vsock execution, cleanup, plus fake-process reconciliation/crash tests).
+- **Current Git branch:** `main` (synced with `origin/main`).
 - **Known blockers / external infrastructure note:**
   - Public internet URL is not yet live solely because external VPS/KVM hardware, domain DNS, and hosting credentials are outside the local Windows/WSL2 workstation environment; deployment stack and runbook are complete in `infra/deploy/` and `docs/runbooks/deployment-and-security.md`.
 - **Instructions for resuming work:**

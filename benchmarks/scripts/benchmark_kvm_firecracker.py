@@ -181,6 +181,8 @@ def _run_snapshot_experiment(
         finally:
             proc1.terminate()
             proc1.wait(timeout=5)
+            vsock1.unlink(missing_ok=True)
+            sock1.unlink(missing_ok=True)
 
         for idx in range(samples):
             sock2 = base / f"fc-dst-{idx}.sock"

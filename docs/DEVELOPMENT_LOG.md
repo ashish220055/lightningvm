@@ -86,3 +86,7 @@ A chronological record of meaningful milestone work. Does not replace the three 
 - Added `Settings.validate_production_secrets`, [`docs/threat_model.md`](docs/threat_model.md), and `backend/tests/test_security_hardening.py`.
 - Executed 100-sample benchmarks against real `/dev/kvm` Firecracker `v1.18.0` and the Control Plane prewarmed pool (`benchmarks/scripts/`, [`benchmarks/reports/benchmark-report.md`](benchmarks/reports/benchmark-report.md)).
 - Added Prometheus/Grafana configs (`infra/prometheus/`, `infra/grafana/`), `frontend/Dockerfile`, Caddy + production Compose stack (`infra/deploy/`), PostgreSQL backup script, demo user bootstrap (`backend/scripts/bootstrap_demo_user.py`), deployment runbook (`docs/runbooks/deployment-and-security.md`), and CI container build checks.
+
+## 2026-12-15 — Post-Milestone-8 Audit & Snapshot Benchmark Cleanup Fix
+- Diagnosed the 24/25 snapshot restore failure: `_run_snapshot_experiment` in `benchmarks/scripts/benchmark_kvm_firecracker.py` did not unlink the source VM's `fc-src.vsock` before sample `0`, triggering Firecracker `VsockUnixBackend: Address in use (os error 98)` (`400 Bad Request`). Fixed `vsock1.unlink(missing_ok=True)` in the source VM `finally:` block and re-ran the 100-sample cold boot + 25-sample snapshot/restore benchmark on WSL2 `/dev/kvm` (`25/25` snapshot restores passed, `p50 = 25.35 ms`).
+- Re-verified `backend` (`110 passed`), `frontend` (`4 passed`, typecheck & build), and `host-agent` (`5 passed` in WSL2 KVM) cleanly.
