@@ -1,0 +1,118 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-lightningvm}
+      POSTGRES_USER: ${POSTGRES_USER:-lightningvm}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+    volumes:
+      - lightningvm_prod_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lightningvm} -d ${POSTGRES_DB:-lightningvm}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - lightningvm_prod_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      APP_NAME: ${APP_NAME:-LightningVM}
+      ENVIRONMENT: production
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      API_PREFIX: /api/v1
+      CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS must be set}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-lightningvm}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/${POSTGRES_DB:-lightningvm}
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set}
+      API_KEY_PEPPER: ${API_KEY_PEPPER:?API_KEY_PEPPER must be set}
+      VM_RUNTIME: ${VM_RUNTIME:-firecracker}
+      HOST_AGENT_URL: ${HOST_AGENT_URL:?HOST_AGENT_URL must be set}
+      HOST_AGENT_SHARED_TOKEN: ${HOST_AGENT_SHARED_TOKEN:?HOST_AGENT_SHARED_TOKEN must be set}
+      ENABLE_PREWARMED_POOL: ${ENABLE_PREWARMED_POOL:-true}
+      PREWARMED_POOL_SIZE: ${PREWARMED_POOL_SIZE:-2}
+      PREWARMED_POOL_PROFILE: ${PREWARMED_POOL_PROFILE:-small}
+      PREWARMED_POOL_IMAGE: ${PREWARMED_POOL_IMAGE:-python-slim-v1}
+      DEFAULT_USER_MAX_CONCURRENT_VMS: ${DEFAULT_USER_MAX_CONCURRENT_VMS:-2}
+      MAX_VM_TTL_SECONDS: ${MAX_VM_TTL_SECONDS:-600}
+    command: >
+      sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  frontend:
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+
+  caddy:
+    image: caddy:2.9-alpine
+    restart: unless-stopped
+    depends_on:
+      - backend
+      - frontend
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      LIGHTNINGVM_DOMAIN: ${LIGHTNINGVM_DOMAIN:?LIGHTNINGVM_DOMAIN must be set}
+      ACME_EMAIL: ${ACME_EMAIL:-admin@example.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - lightningvm_caddy_data:/data
+      - lightningvm_caddy_config:/config
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    restart: unless-stopped
+    volumes:
+      - ../prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - lightningvm_prod_prom:/prometheus
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD must be set}
+    volumes:
+      - ../grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - lightningvm_prod_grafana:/var/lib/grafana
+
+volumes:
+  lightningvm_prod_postgres:
+  lightningvm_prod_redis:
+  lightningvm_caddy_data:
+  lightningvm_caddy_config:
+  lightningvm_prod_prom:
+  lightningvm_prod_grafana:

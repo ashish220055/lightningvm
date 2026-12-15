@@ -68,6 +68,37 @@ services:
       retries: 5
       start_period: 10s
 
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: lightningvm-prometheus
+    profiles: ["monitoring", "full"]
+    restart: unless-stopped
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - lightningvm_prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: lightningvm-grafana
+    profiles: ["monitoring", "full"]
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-me-local-dev-only}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - lightningvm_grafana_data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+
 volumes:
   lightningvm_postgres_data:
   lightningvm_redis_data:
+  lightningvm_prometheus_data:
+  lightningvm_grafana_data:

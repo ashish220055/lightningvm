@@ -1,0 +1,34 @@
+groups:
+  - name: lightningvm-control-plane
+    rules:
+      - alert: ControlPlaneTargetDown
+        expr: up{job="lightningvm-control-plane"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "LightningVM control plane metrics target is down"
+
+      - alert: HighVmProvisioningLatency
+        expr: histogram_quantile(0.95, sum(rate(lightningvm_vm_provisioning_duration_seconds_bucket[5m])) by (le, runtime_mode)) > 2.0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "VM provisioning p95 latency exceeded 2.0s"
+
+      - alert: HighExecutionFailureRate
+        expr: sum(rate(lightningvm_executions_total{status=~"failed|timed_out"}[5m])) / clamp_min(sum(rate(lightningvm_executions_total[5m])), 1) > 0.25
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Guest execution failure/timeout rate above 25%"
+
+      - alert: PrewarmedPoolDepleted
+        expr: lightningvm_vm_pool_ready_vms == 0
+        for: 2m
+        labels:
+          severity: info
+        annotations:
+          summary: "Prewarmed microVM pool currently has zero ready VMs"

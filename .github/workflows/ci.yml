@@ -163,3 +163,16 @@ jobs:
       - name: Build production bundle
         working-directory: frontend
         run: npm run build
+
+  container-builds:
+    name: Docker Container Builds
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build backend container image
+        run: docker build -t lightningvm-backend:ci ./backend
+
+      - name: Build frontend container image
+        run: docker build -t lightningvm-frontend:ci ./frontend
