@@ -16,7 +16,16 @@ from app.db.models.pool import PrewarmedVm
 from app.db.models.vm import Vm, VmProfile
 from app.integrations.vm_runtime import RuntimeOperationError, RuntimeStopRequest, VMRuntimeAdapter
 from app.modules.audit.service import record_audit_event
-from app.modules.metrics.service import VM_EXPIRATIONS_TOTAL, VM_RECONCILIATIONS_TOTAL
+from app.modules.metrics.service import (
+    DEPENDENCY_HEALTHY,
+    HOST_MEMORY_MB_RESERVED,
+    HOST_MEMORY_MB_TOTAL,
+    HOST_VCPU_RESERVED,
+    HOST_VCPU_TOTAL,
+    HOSTS_COUNT,
+    VM_EXPIRATIONS_TOTAL,
+    VM_RECONCILIATIONS_TOTAL,
+)
 from app.modules.scheduler.service import release_vm_capacity
 from app.modules.vms.state_machine import transition_vm_state
 from app.websocket.pubsub import publish_vm_event
@@ -258,6 +267,22 @@ async def reconcile_cluster_once(
                 VM_RECONCILIATIONS_TOTAL.labels(reason="capacity_drift").inc()
         if drifted_hosts_repaired:
             await db.commit()
+
+        online_hosts = [h for h in hosts if h.status == "online"]
+        offline_hosts = [h for h in hosts if h.status != "online"]
+        HOSTS_COUNT.labels(status="online").set(len(online_hosts))
+        HOSTS_COUNT.labels(status="offline").set(len(offline_hosts))
+        HOST_VCPU_TOTAL.set(sum(h.total_vcpu for h in online_hosts))
+        HOST_VCPU_RESERVED.set(sum(h.reserved_vcpu for h in hosts))
+        HOST_MEMORY_MB_TOTAL.set(sum(h.total_memory_mb for h in online_hosts))
+        HOST_MEMORY_MB_RESERVED.set(sum(h.reserved_memory_mb for h in hosts))
+        DEPENDENCY_HEALTHY.labels(dependency="postgres").set(1)
+        if redis is not None:
+            try:
+                await redis.ping()
+                DEPENDENCY_HEALTHY.labels(dependency="redis").set(1)
+            except Exception:
+                DEPENDENCY_HEALTHY.labels(dependency="redis").set(0)
 
     return {
         "stale_hosts_marked": stale_hosts_marked,

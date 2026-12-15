@@ -2,50 +2,71 @@
   "title": "LightningVM Control Plane Overview",
   "uid": "lightningvm-overview",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "10s",
   "panels": [
     {
       "id": 1,
       "type": "stat",
-      "title": "Prewarmed Pool Ready VMs",
+      "title": "Online Compute Hosts",
       "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
       "targets": [
-        { "expr": "lightningvm_vm_pool_ready_vms", "refId": "A" }
+        { "expr": "lightningvm_hosts_count{status=\"online\"}", "refId": "A" }
       ]
     },
     {
       "id": 2,
       "type": "stat",
-      "title": "VM Create Requests (Accepted)",
+      "title": "PostgreSQL & Redis Healthy",
       "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
       "targets": [
-        { "expr": "sum(lightningvm_vm_create_requests_total)", "refId": "A" }
+        { "expr": "min(lightningvm_dependency_healthy)", "refId": "A" }
       ]
     },
     {
       "id": 3,
       "type": "stat",
-      "title": "TTL Expirations",
+      "title": "VM Create Requests (Accepted)",
       "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
       "targets": [
-        { "expr": "lightningvm_vm_expirations_total", "refId": "A" }
+        { "expr": "sum(lightningvm_vm_create_requests_total)", "refId": "A" }
       ]
     },
     {
       "id": 4,
       "type": "stat",
-      "title": "Orphaned Reconciliations",
+      "title": "No-Capacity Rejections & Expirations",
       "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
       "targets": [
-        { "expr": "sum(lightningvm_vm_reconciliations_total)", "refId": "A" }
+        { "expr": "sum(lightningvm_scheduler_placements_total{outcome=\"no_capacity\"}) or vector(0)", "legendFormat": "no_capacity", "refId": "A" },
+        { "expr": "lightningvm_vm_expirations_total", "legendFormat": "ttl_expired", "refId": "B" }
       ]
     },
     {
       "id": 5,
       "type": "timeseries",
+      "title": "Compute Host vCPU (Reserved vs Total)",
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 4 },
+      "targets": [
+        { "expr": "lightningvm_host_vcpu_reserved", "legendFormat": "reserved_vcpu", "refId": "A" },
+        { "expr": "lightningvm_host_vcpu_total", "legendFormat": "total_vcpu", "refId": "B" }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Compute Host Memory MiB (Reserved vs Total)",
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 4 },
+      "targets": [
+        { "expr": "lightningvm_host_memory_mb_reserved", "legendFormat": "reserved_mb", "refId": "A" },
+        { "expr": "lightningvm_host_memory_mb_total", "legendFormat": "total_mb", "refId": "B" }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
       "title": "VM Provisioning Latency (p50 / p95 seconds)",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 11 },
       "targets": [
         {
           "expr": "histogram_quantile(0.50, sum(rate(lightningvm_vm_provisioning_duration_seconds_bucket[5m])) by (le, runtime_mode))",
@@ -60,15 +81,20 @@
       ]
     },
     {
-      "id": 6,
+      "id": 8,
       "type": "timeseries",
-      "title": "Executions by Final Status (rate/sec)",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "title": "API Latency p95 & Executions by Status",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 11 },
       "targets": [
         {
-          "expr": "sum by (status) (rate(lightningvm_executions_total[5m]))",
-          "legendFormat": "{{status}}",
+          "expr": "histogram_quantile(0.95, sum(rate(lightningvm_http_request_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "api_p95_sec",
           "refId": "A"
+        },
+        {
+          "expr": "sum by (status) (rate(lightningvm_executions_total[5m]))",
+          "legendFormat": "exec_{{status}}",
+          "refId": "B"
         }
       ]
     }

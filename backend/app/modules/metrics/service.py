@@ -92,3 +92,41 @@ VM_POOL_READY_VMS = Gauge(
     "Number of ready microVMs currently available in the prewarmed pool",
     registry=METRICS_REGISTRY,
 )
+
+HOSTS_COUNT = Gauge(
+    "lightningvm_hosts_count",
+    "Registered compute hosts by status (online vs offline)",
+    labelnames=("status",),
+    registry=METRICS_REGISTRY,
+)
+
+HOST_VCPU_TOTAL = Gauge(
+    "lightningvm_host_vcpu_total",
+    "Total vCPUs across online compute hosts",
+    registry=METRICS_REGISTRY,
+)
+
+HOST_VCPU_RESERVED = Gauge(
+    "lightningvm_host_vcpu_reserved",
+    "Reserved vCPUs across compute hosts",
+    registry=METRICS_REGISTRY,
+)
+
+HOST_MEMORY_MB_TOTAL = Gauge(
+    "lightningvm_host_memory_mb_total",
+    "Total memory (MiB) across online compute hosts",
+    registry=METRICS_REGISTRY,
+)
+
+HOST_MEMORY_MB_RESERVED = Gauge(
+    "lightningvm_host_memory_mb_reserved",
+    "Reserved memory (MiB) across compute hosts",
+    registry=METRICS_REGISTRY,
+)
+
+DEPENDENCY_HEALTHY = Gauge(
+    "lightningvm_dependency_healthy",
+    "Control-plane dependency health (1=ok, 0=unavailable)",
+    labelnames=("dependency",),
+    registry=METRICS_REGISTRY,
+)

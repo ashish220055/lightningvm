@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from app.core.config import get_settings
 from app.db.session import check_database_health
 from app.integrations.redis import check_redis_health
+from app.modules.metrics.service import DEPENDENCY_HEALTHY
 
 router = APIRouter(tags=["infrastructure"])
 
@@ -66,6 +67,9 @@ async def health_ready(request: Request) -> JSONResponse:
         check_database_health(engine, timeout_seconds=timeout),
         check_redis_health(redis_client, timeout_seconds=timeout),
     )
+
+    DEPENDENCY_HEALTHY.labels(dependency="postgres").set(1 if db_ok else 0)
+    DEPENDENCY_HEALTHY.labels(dependency="redis").set(1 if redis_ok else 0)
 
     is_ready = db_ok and redis_ok
     payload = ReadinessResponse(

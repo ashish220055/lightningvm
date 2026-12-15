@@ -82,6 +82,7 @@ async def test_metrics_endpoint_exposes_prometheus_format_without_secrets(
 ) -> None:
     """GET /metrics is unauthenticated and returns Prometheus metrics without secrets."""
     await client.get("/health/live")
+    await client.get("/health/ready")
     resp = await client.get("/metrics")
 
     assert resp.status_code == 200
@@ -90,6 +91,9 @@ async def test_metrics_endpoint_exposes_prometheus_format_without_secrets(
     assert "lightningvm_http_requests_total" in body
     assert "lightningvm_http_request_duration_seconds" in body
     assert "lightningvm_control_plane_info" in body
+    assert 'lightningvm_dependency_healthy{dependency="postgres"} 1.0' in body
+    assert 'lightningvm_dependency_healthy{dependency="redis"} 1.0' in body
+    assert "lightningvm_host_vcpu_total" in body
     assert "change-me-local-dev-only" not in body
     assert "jwt_secret" not in body.lower()
 

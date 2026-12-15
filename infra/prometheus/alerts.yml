@@ -9,13 +9,45 @@ groups:
         annotations:
           summary: "LightningVM control plane metrics target is down"
 
+      - alert: DependencyUnhealthy
+        expr: lightningvm_dependency_healthy == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "LightningVM control plane dependency ({{ $labels.dependency }}) is unhealthy"
+
+      - alert: ComputeHostOffline
+        expr: lightningvm_control_plane_info{vm_runtime="firecracker"} == 1 and lightningvm_hosts_count{status="online"} == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "No online Firecracker compute hosts reachable over WireGuard"
+
+      - alert: VmCreationNoCapacity
+        expr: increase(lightningvm_scheduler_placements_total{outcome="no_capacity"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "VM creation rejected due to zero online compute capacity"
+
+      - alert: ApiHigh5xxRate
+        expr: sum(rate(lightningvm_http_requests_total{status_code=~"5.."}[5m])) / clamp_min(sum(rate(lightningvm_http_requests_total[5m])), 1) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Control plane HTTP 5xx error rate exceeded 5%"
+
       - alert: HighVmProvisioningLatency
-        expr: histogram_quantile(0.95, sum(rate(lightningvm_vm_provisioning_duration_seconds_bucket[5m])) by (le, runtime_mode)) > 2.0
+        expr: histogram_quantile(0.95, sum(rate(lightningvm_vm_provisioning_duration_seconds_bucket[5m])) by (le, runtime_mode)) > 5.0
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: "VM provisioning p95 latency exceeded 2.0s"
+          summary: "VM provisioning p95 latency exceeded 5.0s"
 
       - alert: HighExecutionFailureRate
         expr: sum(rate(lightningvm_executions_total{status=~"failed|timed_out"}[5m])) / clamp_min(sum(rate(lightningvm_executions_total[5m])), 1) > 0.25
@@ -24,11 +56,3 @@ groups:
           severity: warning
         annotations:
           summary: "Guest execution failure/timeout rate above 25%"
-
-      - alert: PrewarmedPoolDepleted
-        expr: lightningvm_vm_pool_ready_vms == 0
-        for: 2m
-        labels:
-          severity: info
-        annotations:
-          summary: "Prewarmed microVM pool currently has zero ready VMs"
