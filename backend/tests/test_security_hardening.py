@@ -23,12 +23,27 @@ def _register_and_login(client: TestClient, email: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {login.json()['access_token']}"}
 
 
-def test_production_environment_rejects_default_placeholder_secrets() -> None:
-    """Production settings validator blocks weak or placeholder dev secrets."""
+def test_production_environment_rejects_default_placeholder_secrets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Production settings validator blocks weak, dev, or CI placeholder secrets."""
+    for env_key in ("JWT_SECRET_KEY", "API_KEY_PEPPER", "HOST_AGENT_SHARED_TOKEN"):
+        monkeypatch.delenv(env_key, raising=False)
+
     with pytest.raises(ValidationError):
-        Settings(environment="production")
+        Settings(_env_file=None, environment="production")
+
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            environment="production",
+            jwt_secret_key="ci-test-jwt-secret-key-placeholder-32-chars",
+            api_key_pepper="ci-test-api-key-pepper-placeholder",
+            host_agent_shared_token="ci-test-host-agent-token-placeholder",
+        )
 
     valid_prod = Settings(
+        _env_file=None,
         environment="production",
         jwt_secret_key="prod-only-very-strong-random-jwt-signing-secret-value-12345",
         api_key_pepper="prod-only-strong-random-pepper-123456",

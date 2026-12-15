@@ -90,18 +90,21 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_secrets(self) -> "Settings":
-        """Reject placeholder development secrets when running in production."""
+        """Reject placeholder development or CI secrets when running in production."""
         if self.environment == "production":
-            jwt_val = self.jwt_secret_key.get_secret_value()
-            pepper_val = self.api_key_pepper.get_secret_value()
-            host_tok = self.host_agent_shared_token.get_secret_value()
-            if len(jwt_val) < 32 or "replace-with-local-dev" in jwt_val or "change-me" in jwt_val:
+            disallowed = ("replace-with-local-dev", "change-me", "placeholder", "ci-test")
+
+            def _is_weak(secret_val: str, min_len: int) -> bool:
+                lowered = secret_val.lower()
+                return len(secret_val) < min_len or any(tok in lowered for tok in disallowed)
+
+            if _is_weak(self.jwt_secret_key.get_secret_value(), 32):
                 raise ValueError(
                     "JWT_SECRET_KEY must be a non-default >=32 char secret in production"
                 )
-            if "replace-with-local-dev" in pepper_val or len(pepper_val) < 16:
+            if _is_weak(self.api_key_pepper.get_secret_value(), 16):
                 raise ValueError("API_KEY_PEPPER must be a non-default secret in production")
-            if "replace-with-local-dev" in host_tok or len(host_tok) < 16:
+            if _is_weak(self.host_agent_shared_token.get_secret_value(), 16):
                 raise ValueError(
                     "HOST_AGENT_SHARED_TOKEN must be a non-default secret in production"
                 )
