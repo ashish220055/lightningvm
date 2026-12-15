@@ -80,3 +80,9 @@ A chronological record of meaningful milestone work. Does not replace the three 
 - Added `GET /api/v1/vms/{vm_id}/executions` and `backend/tests/test_websocket.py`.
 - Built complete `frontend/` SPA in React + TypeScript + Vite + Tailwind CSS: AuthContext with JWT refresh rotation, `useVmUpdates` WebSocket-to-polling fallback hook, Dashboard with p50/p95 `LatencyChart`, VMs launch/list/pagination view, VM Detail view with event timeline & bounded Execution Console, API Keys view with one-time reveal, and prominent simulated-runtime banner whenever `is_simulated=true`.
 - Added Vitest + React Testing Library flow tests (`frontend/src/test/App.test.tsx`) and `frontend-lint-and-build` CI job.
+
+## 2026-12-15 — Milestone 8: Prewarmed Pool, Benchmarks, Security & Deployment Stack
+- Added `prewarmed_vms` table (`0004_add_prewarmed_pool`), `PrewarmedVm` model, pool replenisher, and atomic `FOR UPDATE SKIP LOCKED` checkout on `POST /api/v1/vms` (`backend/app/modules/pool/service.py`, `backend/tests/test_prewarmed_pool.py`).
+- Added `Settings.validate_production_secrets`, [`docs/threat_model.md`](docs/threat_model.md), and `backend/tests/test_security_hardening.py`.
+- Executed 100-sample benchmarks against real `/dev/kvm` Firecracker `v1.18.0` and the Control Plane prewarmed pool (`benchmarks/scripts/`, [`benchmarks/reports/benchmark-report.md`](benchmarks/reports/benchmark-report.md)).
+- Added Prometheus/Grafana configs (`infra/prometheus/`, `infra/grafana/`), `frontend/Dockerfile`, Caddy + production Compose stack (`infra/deploy/`), PostgreSQL backup script, demo user bootstrap (`backend/scripts/bootstrap_demo_user.py`), deployment runbook (`docs/runbooks/deployment-and-security.md`), and CI container build checks.

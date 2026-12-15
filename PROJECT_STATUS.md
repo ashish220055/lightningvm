@@ -1,27 +1,20 @@
 # LightningVM — Project Status
 
-- **Current completed milestone:** Milestone 7 — Frontend and live demo experience
-- **Current project state:** Full-stack LightningVM platform implemented and verified: FastAPI Control Plane + PostgreSQL + Redis + WebSocket live event stream, Firecracker Host Agent & `AF_VSOCK` Guest Agent on Ubuntu 24.04 KVM, and React + TypeScript + Tailwind CSS dashboard (`frontend/`).
+- **Current completed milestone:** Milestone 8 — Performance, security, observability, and deployment readiness
+- **Current project state:** Complete LightningVM Control Plane, Compute Plane (`host-agent/`, `guest-agent/`), React + TypeScript Dashboard (`frontend/`), Prewarmed VM Pool, Security Hardening (`docs/threat_model.md`), Prometheus/Grafana observability, real Firecracker `/dev/kvm` + prewarmed pool benchmarks, and production Docker/Caddy deployment stack (`infra/deploy/`) implemented and verified.
 - **Implemented features:**
-  - Milestones 1–6 + Milestone 7:
-  - Redis pub/sub + authenticated `WS /api/v1/ws/vms` (`backend/app/websocket/`) streaming user-scoped VM lifecycle transitions (`vm.status_changed`) from API handlers and background expiry/reconciliation workers.
-  - `GET /api/v1/vms/{vm_id}/executions` endpoint for VM execution history.
-  - Complete `frontend/` SPA: `/login`, `/register`, `/dashboard`, `/vms`, `/vms/:vmId`, `/api-keys`, typed `apiClient` with token refresh and error-envelope handling, `useVmUpdates` WebSocket-with-polling-fallback hook, provisioning latency chart, and prominent non-dismissible simulated-runtime banner whenever `is_simulated=true`.
-  - GitHub Actions CI job `frontend-lint-and-build`.
-- **Important architectural decisions:**
-  - WebSocket authentication uses a short-lived user access JWT validated against `JWT_SECRET_KEY`, Redis revocation blocklist, and active user status, scoped strictly to Redis channel `lightningvm:vm_events:{user_id}`.
-  - When a WebSocket disconnects or fails, `useVmUpdates` automatically switches to periodic HTTP polling (`Polling fallback`) and restores WebSocket streaming on reconnect.
-  - Simulated mode (`MockRuntimeAdapter`, `is_simulated=true`) is explicitly surfaced in the global top banner and per-VM metadata; real `firecracker` mode hides the simulated warning.
-- **Database migration status:** `0003_add_vm_capacity_reserved` applied at `head`; `alembic check` passes.
+  - Milestones 1–7 + Milestone 8:
+  - `0004_add_prewarmed_pool` Alembic migration + `PrewarmedVm` model (`backend/app/db/models/pool.py`) and `backend/app/modules/pool/service.py` (atomic `FOR UPDATE SKIP LOCKED` checkout, cold-boot fallback, background replenisher, capacity reconciliation).
+  - `Settings.validate_production_secrets`, [`docs/threat_model.md`](docs/threat_model.md), and `backend/tests/test_security_hardening.py` + `backend/tests/test_prewarmed_pool.py`.
+  - Benchmark tools (`benchmarks/scripts/`) and measured 100-sample report ([`benchmarks/reports/benchmark-report.md`](benchmarks/reports/benchmark-report.md)): real Firecracker `/dev/kvm` cold boot (`p50 = 1498.34 ms`, `p95 = 2068.81 ms`), Firecracker snapshot restore (`p50 = 25.69 ms`, 24/25 succeeded), vsock guest exec (`p50 = 19.51 ms`), and Control Plane prewarmed pool checkout (`p50 = 33.78 ms`, `p95 = 55.89 ms`).
+  - Prometheus (`infra/prometheus/`), Grafana (`infra/grafana/`), `frontend/Dockerfile`, Caddy TLS + `infra/deploy/docker-compose.prod.yml`, `backup-postgres.sh`, `bootstrap_demo_user.py`, [`docs/runbooks/deployment-and-security.md`](docs/runbooks/deployment-and-security.md), and CI `container-builds`.
+- **Database migration status:** `0004_add_prewarmed_pool` applied at `head`; `alembic check` passes.
 - **Test status:**
-  - `backend`: `ruff check`, `ruff format --check`, `pytest -v` → **107 passed** (including `test_websocket.py`).
-  - `frontend`: `tsc --noEmit`, `vitest run` (`4 passed`), `vite build` → **all passed**.
-  - `host-agent` (WSL2 Ubuntu 24.04, unchanged since Milestone 5/6): `ruff check`, `ruff format --check`, `pytest -v -rs` → **5 passed**.
-- **Current Git branch and latest commit:** Branch `feat/milestone-7-frontend-dashboard` ready to merge fast-forward into `main`.
-- **Known bugs and blockers:**
-  - None blocking; prewarmed pool, real KVM benchmarks, security threat model, and public deployment compose/runbooks arrive in Milestone 8.
-- **Exact next milestone:** **Milestone 8 — Prewarmed pool, benchmarking, security hardening, and public deployment** (`backend/app/modules/pool/`, benchmark harness measuring cold vs warm `ready_at - requested_at` latency, `docs/threat_model.md`, Prometheus/Grafana configs, Docker/Caddy deploy artifacts, and final portfolio verification).
+  - `backend`: `ruff format --check`, `ruff check`, `alembic check`, and `pytest -v` verified at Milestone 8 completion (see completion report).
+  - `frontend`: `tsc --noEmit`, `vitest run` (`4 passed`), `vite build` verified.
+  - `host-agent` (WSL2 Ubuntu 24.04 `/dev/kvm`): `ruff check`, `ruff format --check`, `pytest -v -rs` → **5 passed** (live KVM Firecracker boot & vsock exec).
+- **Current Git branch and latest commit:** Merging `feat/milestone-8-pool-benchmarks-deploy` into `main`.
+- **Known blockers / external infrastructure note:**
+  - Public internet URL is not yet live solely because external VPS/KVM hardware, domain DNS, and hosting credentials are outside the local Windows/WSL2 workstation environment; deployment stack and runbook are complete in `infra/deploy/` and `docs/runbooks/deployment-and-security.md`.
 - **Instructions for resuming work:**
-  1. Read `ANTIGRAVITY_INSTRUCTIONS.md`, `architecture.md`, `database_design.md`, `implementation_plan.md`, `PROJECT_STATUS.md`, and `docs/DEVELOPMENT_LOG.md`.
-  2. Check `git status` and `git log -n 5`.
-  3. Inspect `implementation_plan.md` Milestone 8 and present the Milestone 8 implementation plan before coding.
+  1. Provision external Public Control Plane VPS + Private Ubuntu 24.04 KVM Compute Node + domain DNS and follow `docs/runbooks/deployment-and-security.md` to publish the live URL.

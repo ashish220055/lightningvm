@@ -2,7 +2,7 @@
 
 On-demand isolated Linux microVM provisioning and bounded code-execution platform built with **FastAPI**, **PostgreSQL**, **Redis**, **React**, and **Firecracker**.
 
-> **Current Status:** **Milestone 7 (Frontend Dashboard & Live Demo Experience)** complete. Control Plane REST APIs, Redis pub/sub WebSocket stream (`/api/v1/ws/vms`), and React + TypeScript + Tailwind CSS dashboard (`frontend/`) are implemented and tested end-to-end with automatic polling fallback and an explicit non-dismissible simulated-runtime banner when `is_simulated=true`. Prewarmed pool, real KVM benchmarks, threat model, and public deployment arrive in Milestone 8.
+> **Current Status:** **Milestone 8 (Prewarmed Pool, Real KVM Benchmarks, Security Hardening & Deployment Stack)** complete. Control Plane, React + TypeScript + Tailwind CSS dashboard, WebSockets, Firecracker KVM Host Agent, `AF_VSOCK` Guest Agent, Prometheus/Grafana monitoring, `docs/threat_model.md`, and Caddy/Docker production deployment stack (`infra/deploy/`) are implemented and verified. Public live URL requires provisioning an external KVM VPS + domain/DNS per [`docs/runbooks/deployment-and-security.md`](docs/runbooks/deployment-and-security.md).
 
 ---
 
@@ -123,4 +123,4 @@ Commit after coherent, verified units of work using clear prefixes (`docs:`, `ch
 | 5 | Guest execution over vsock with bounded limits | Completed (verified live on `/dev/kvm`) |
 | 6 | Scheduler, atomic reservations, expiry & reconciliation | Completed |
 | 7 | React frontend dashboard & WebSocket updates | Completed |
-| 8 | Prewarmed pool, benchmarks, threat model, public deployment | Pending |
+| 8 | Prewarmed pool, benchmarks, threat model, public deployment | Completed (stack & KVM benchmarks verified; live domain awaiting external VPS) |

@@ -7,7 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
-- **Milestone 7:** Frontend dashboard and real-time WebSocket updates:
+- **Milestone 8:** Prewarmed VM pool, real Firecracker/pool benchmarks, security hardening, observability, and deployment stack:
+  - Added `prewarmed_vms` ORM model (`backend/app/db/models/pool.py`), Alembic migration `0004_add_prewarmed_pool`, pool manager & replenisher (`backend/app/modules/pool/service.py`), atomic `FOR UPDATE SKIP LOCKED` checkout on `POST /api/v1/vms` with cold fallback, and reconciliation support.
+  - Added production secret validation (`Settings.validate_production_secrets`), threat model ([`docs/threat_model.md`](docs/threat_model.md)), and security hardening test suite (`backend/tests/test_security_hardening.py`) + prewarmed pool tests (`backend/tests/test_prewarmed_pool.py`).
+  - Added benchmark scripts (`benchmarks/scripts/benchmark_kvm_firecracker.py`, `benchmarks/scripts/benchmark_control_plane_pool.py`), executed 100-sample benchmarks against real `/dev/kvm` Firecracker `v1.18.0` and the PostgreSQL/Redis prewarmed pool, and published [`benchmarks/reports/benchmark-report.md`](benchmarks/reports/benchmark-report.md).
+  - Configured Prometheus scrape & alerts (`infra/prometheus/`), Grafana provisioning & overview dashboard (`infra/grafana/`), `infra/docker-compose.yml` `monitoring` profile, `frontend/Dockerfile`, `infra/deploy/` (Caddy TLS reverse proxy, Nginx SPA config, `docker-compose.prod.yml`, PostgreSQL backup script), `backend/scripts/bootstrap_demo_user.py`, [`docs/runbooks/deployment-and-security.md`](docs/runbooks/deployment-and-security.md), and CI `container-builds` job.
+
+### Milestone 7
   - Added Redis pub/sub publisher (`backend/app/websocket/pubsub.py`) and authenticated WebSocket endpoint `WS /api/v1/ws/vms` (`backend/app/websocket/router.py`), wired into VM lifecycle transitions and expiry/reconciliation background workers.
   - Added `GET /api/v1/vms/{vm_id}/executions` (`backend/app/modules/executions/`) for VM execution history listing and added `backend/tests/test_websocket.py`.
   - Built `frontend/` with React, TypeScript, Vite, Tailwind CSS, and React Router (`AuthContext`, `apiClient` with Bearer JWT refresh rotation & error envelope parsing, `useVmUpdates` WebSocket hook with exponential reconnect and automatic HTTP polling fallback).

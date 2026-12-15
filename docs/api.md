@@ -1,6 +1,6 @@
 # LightningVM — API Documentation
 
-> **Status:** Milestone 7 (Full Control Plane REST + WebSocket APIs and React + TypeScript + Tailwind CSS dashboard implemented and tested; prewarmed pool, latency benchmarks, threat model, and final deployment arrive in Milestone 8).
+> **Status:** Milestone 8 (Complete stack: FastAPI Control Plane + Prewarmed Pool, React Dashboard, WebSockets, Firecracker KVM Host Agent + `AF_VSOCK` Guest Agent, Security Hardening, Prometheus/Grafana Observability, Real KVM & Pool Benchmarks, and Production Deployment Stack).
 > Normative API contract: [`implementation_plan.md` §3](../implementation_plan.md#3-api-contract) and [`docs/host_agent_protocol.md`](host_agent_protocol.md).
 
 ---
@@ -115,7 +115,7 @@ All endpoints below accept `Authorization: Bearer <JWT_or_API_KEY>` and clearly 
 - `GET /api/v1/vm-images` (`200 OK`): Lists enabled immutable guest images (`python-slim-v1`).
 
 ### VM Lifecycle
-- `POST /api/v1/vms` (`202 Accepted`): Requires `Idempotency-Key` header. Validates profile/image allowlists, enforces concurrent VM & TTL quotas, replays matching idempotent requests, rejects mismatched payloads with `409 IDEMPOTENCY_CONFLICT`, persists `queued` state + `vm_events`, and starts async provisioning (`status_url: "/api/v1/vms/{id}"`).
+- `POST /api/v1/vms` (`202 Accepted`): Requires `Idempotency-Key` header. Validates profile/image allowlists, enforces concurrent VM & TTL quotas, replays matching idempotent requests, rejects mismatched payloads with `409 IDEMPOTENCY_CONFLICT`, claims a ready prewarmed VM atomically (`SELECT ... FOR UPDATE SKIP LOCKED`) when `ENABLE_PREWARMED_POOL=true` (returning `ready` immediately), or falls back to persisting `queued` state + `vm_events` and starting async cold provisioning (`status_url: "/api/v1/vms/{id}"`).
 - `GET /api/v1/vms` (`200 OK`): Lists caller's VMs using cursor pagination (`limit`, `cursor` → `items`, `next_cursor`).
 - `GET /api/v1/vms/{vm_id}` (`200 OK`): Enforces ownership (`403 FORBIDDEN` across users) and returns current VM status, timestamps, and runtime mode.
 - `DELETE /api/v1/vms/{vm_id}` (`202 Accepted`): Enforces ownership, transitions `ready → stopping → stopped` asynchronously (idempotent when `stopping`/`stopped`; cleans up `failed`/`expired → stopped`).
