@@ -1,6 +1,6 @@
 # LightningVM — API Documentation
 
-> **Status:** Milestone 5 (Infrastructure endpoints, auth/keys, VM lifecycle, Host Agent APIs, and bounded guest command executions live; multi-host scheduler and expiry/reconciliation workers arrive in Milestone 6).
+> **Status:** Milestone 6 (All backend Control Plane APIs — auth, API keys, profiles/images, VM lifecycle, bounded guest execution, least-loaded scheduler, expiry/reconciliation workers, and `/api/v1/dashboard/summary` — live; React frontend and WebSocket live stream arrive in Milestone 7).
 > Normative API contract: [`implementation_plan.md` §3](../implementation_plan.md#3-api-contract) and [`docs/host_agent_protocol.md`](host_agent_protocol.md).
 
 ---
@@ -123,14 +123,14 @@ All endpoints below accept `Authorization: Bearer <JWT_or_API_KEY>` and clearly 
 
 ---
 
-## Milestone 4 Private Internal Endpoints (`/internal/hosts/*`)
+## Milestone 4 & 6 Private Internal Endpoints (`/internal/hosts/*`)
 
 Private endpoints protected by `Authorization: Bearer <HOST_AGENT_SHARED_TOKEN>` (public user JWTs and `lvm_...` API keys are rejected). See [`docs/host_agent_protocol.md`](host_agent_protocol.md) for schemas:
 - `POST /internal/hosts/register`
 - `POST /internal/hosts/{host_id}/heartbeat`
 - `POST /internal/hosts/{host_id}/reconcile`
-
----
+- `GET /internal/hosts`
+- `POST /internal/hosts/{host_id}/status`
 
 ---
 
@@ -143,10 +143,7 @@ Private endpoints protected by `Authorization: Bearer <HOST_AGENT_SHARED_TOKEN>`
 
 ---
 
-## Planned `/api/v1/` Endpoints (Milestone 6)
+## Milestone 6 Endpoints (`/api/v1/`)
 
-See [`implementation_plan.md` §3.1–§3.5](../implementation_plan.md#3-api-contract) for the full endpoint contracts covering:
-- `/api/v1/auth/*`, `/api/v1/users/me`, `/api/v1/api-keys` (Milestone 2)
-- `/api/v1/vm-profiles`, `/api/v1/vm-images`, `/api/v1/vms` (Milestone 3)
-- `/api/v1/vms/{vm_id}/executions`, `/api/v1/executions/{execution_id}` (Milestone 5)
-- `/api/v1/dashboard/summary` (Milestone 6/7)
+### Dashboard Summary
+- `GET /api/v1/dashboard/summary` (`200 OK`): Returns the caller's aggregate VM counts (`active_vm_count`, `total_vm_count`), execution counts, provisioning latency `p50` / `p95` (ms) + sample count, and `runtime_mode` / `is_simulated`.

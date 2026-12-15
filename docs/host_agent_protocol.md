@@ -80,6 +80,9 @@ Response (`200 OK`):
 }
 ```
 
+### `GET /internal/hosts` and `POST /internal/hosts/{host_id}/status`
+Lists registered compute hosts and their `reserved_vcpu` / `reserved_memory_mb` accounting, or transitions a host's status (`online`, `offline`, `draining`, `maintenance`). Draining hosts reject new VM placements while existing VMs remain accessible and cleanable.
+
 ---
 
 ## 3. Host Agent Private Management API (`http://<host-agent>:8090`)

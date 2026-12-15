@@ -64,3 +64,13 @@ A chronological record of meaningful milestone work. Does not replace the three 
 - Extended `VMRuntimeAdapter`, `MockRuntimeAdapter`, `HostAgentClient`, and `FirecrackerRuntimeAdapter` with execution and cancellation methods.
 - Implemented Control Plane `executions` module (`POST /api/v1/vms/{vm_id}/executions`, `GET /api/v1/executions/{execution_id}`, `POST /api/v1/executions/{execution_id}/cancel`) and execution metrics.
 - Verified Control Plane (`102 passed`) and Host Agent + live `/dev/kvm` Firecracker execution (`5 passed`).
+
+---
+
+## 2026-12-15 — Milestone 6: Scheduler, Capacity Accounting & Workers
+
+- Added `Vm.capacity_reserved` and Alembic migration `0003_add_vm_capacity_reserved` for atomic exact-once host capacity release.
+- Implemented least-loaded host scheduler (`app/modules/scheduler/service.py`) with `SELECT ... FOR UPDATE` reservations, fresh heartbeat filtering, and `draining`/`offline` enforcement.
+- Implemented TTL expiry (`expire_due_vms_once`) and cluster reconciliation (`reconcile_cluster_once`) workers (`app/modules/scheduler/workers.py`), wired into `app/main.py` lifespan.
+- Added `GET /internal/hosts`, `POST /internal/hosts/{host_id}/status`, and `GET /api/v1/dashboard/summary`.
+- Added concurrency, multi-host, draining, and worker tests in `backend/tests/test_scheduler_and_workers.py` (`106 passed`).

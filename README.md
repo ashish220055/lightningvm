@@ -2,7 +2,7 @@
 
 On-demand isolated Linux microVM provisioning and bounded code-execution platform built with **FastAPI**, **PostgreSQL**, **Redis**, **React**, and **Firecracker**.
 
-> **Current Status:** **Milestone 5 (Bounded Guest Execution over `vsock`)** complete and **verified live on WSL2 `/dev/kvm`**. Both Control Plane execution APIs (`POST /api/v1/vms/{id}/executions`, `GET /api/v1/executions/{id}`, `POST /api/v1/executions/{id}/cancel`) and real Firecracker `AF_VSOCK` command execution (success, non-zero exit, wall-clock timeout, cancellation, and output truncation) are implemented and tested. Multi-host scheduling and expiry/reconciliation workers arrive in Milestone 6.
+> **Current Status:** **Milestone 6 (Least-Loaded Scheduler, Capacity Accounting & Background Workers)** complete. Control Plane supports atomic PostgreSQL host reservations (`SELECT ... FOR UPDATE`), exact-once capacity release (`capacity_reserved` flag), stale/offline/draining host filtering, periodic TTL expiry & cluster reconciliation workers, and `GET /api/v1/dashboard/summary`. React frontend and WebSocket live updates arrive in Milestone 7.
 
 ---
 
@@ -115,6 +115,6 @@ Commit after coherent, verified units of work using clear prefixes (`docs:`, `ch
 | 3 | VM lifecycle state machine with `MockRuntime` | Completed |
 | 4 | Real Firecracker host, images, Host Agent, guest readiness | Completed (verified live on `/dev/kvm`) |
 | 5 | Guest execution over vsock with bounded limits | Completed (verified live on `/dev/kvm`) |
-| 6 | Scheduler, atomic reservations, expiry & reconciliation | Pending |
+| 6 | Scheduler, atomic reservations, expiry & reconciliation | Completed |
 | 7 | React frontend dashboard & WebSocket updates | Pending |
 | 8 | Prewarmed pool, benchmarks, threat model, public deployment | Pending |

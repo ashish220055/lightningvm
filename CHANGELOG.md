@@ -7,7 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
-- **Milestone 5:** Bounded guest command execution over `AF_VSOCK`:
+- **Milestone 6:** Scheduler, capacity accounting, and background workers:
+  - Alembic migration `0003_add_vm_capacity_reserved` adding `vms.capacity_reserved` for exact-once idempotent capacity release.
+  - Least-loaded host scheduler (`app/modules/scheduler/service.py`) using `SELECT ... FOR UPDATE`, filtering `online` hosts with fresh heartbeats, and integrating cleanly with VM creation, provisioning failure cleanup, and deletion.
+  - Periodic TTL expiry worker (`expire_due_vms_once`) and cluster reconciliation worker (`reconcile_cluster_once`) handling stale hosts, orphaned/stuck VMs, and host reservation drift (`app/modules/scheduler/workers.py`).
+  - Operator/internal host listing and status transition endpoints (`GET /internal/hosts`, `POST /internal/hosts/{host_id}/status`).
+  - `GET /api/v1/dashboard/summary` endpoint (`app/modules/usage/router.py`).
+  - Milestone 6 concurrency, multi-host, draining/offline, and worker tests (`test_scheduler_and_workers.py`).
+
+### Milestone 5
   - Extended `guest-agent/src/guest_agent.py` with concurrent `exec` and `cancel` over `AF_VSOCK` (process-group isolation, sanitized environment, bounded stdout/stderr, wall-clock timeout `SIGKILL`, and request size caps) and rebuilt `python-slim-v1.ext4`.
   - Added Host Agent endpoints `POST /vms/{host_vm_id}/executions` and `POST /vms/{host_vm_id}/executions/{execution_id}/cancel`.
   - Extended `VMRuntimeAdapter`, `MockRuntimeAdapter` (in-memory simulation), `HostAgentClient`, and `FirecrackerRuntimeAdapter`.
