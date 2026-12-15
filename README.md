@@ -2,7 +2,9 @@
 
 On-demand isolated Linux microVM provisioning and bounded code-execution platform built with **FastAPI**, **PostgreSQL**, **Redis**, **React**, and **Firecracker**.
 
-> **Current Status:** **Milestone 8 (Prewarmed Pool, Real KVM Benchmarks, Security Hardening & Deployment Stack)** complete. Control Plane, React + TypeScript + Tailwind CSS dashboard, WebSockets, Firecracker KVM Host Agent, `AF_VSOCK` Guest Agent, Prometheus/Grafana monitoring, `docs/threat_model.md`, and Caddy/Docker production deployment stack (`infra/deploy/`) are implemented and verified. Public live URL requires provisioning an external KVM VPS + domain/DNS per [`docs/runbooks/deployment-and-security.md`](docs/runbooks/deployment-and-security.md).
+> **Current Status:** **Hybrid Public Portfolio Demo Live (`https://lightningvm.duckdns.org`)** — Milestones 0–8, Control Plane ↔ Host Agent mTLS/HMAC security hardening ([ADR-0001](docs/adr/0001-secure-control-plane-host-agent-channel.md)), Stage 1–9 Hybrid Deployment, automated PostgreSQL backups + restore verification, and real Firecracker `/dev/kvm` benchmarks are complete.
+>
+> **Hybrid Architecture Note:** The always-on **Control Plane** (Caddy HTTPS, React SPA, FastAPI, PostgreSQL 16, Redis 7, Prometheus, Grafana) runs on **AWS EC2 `t4g.small` (ARM64)**, while the **Compute Plane** (`Firecracker v1.18.0`, `/dev/kvm`, `systemd`-managed Host Agent) runs on a privately **WireGuard**-connected local **WSL2 Ubuntu 24.04** machine. When the local compute machine is offline, the public site/API remain available and VM launches return `503 NO_CAPACITY_AVAILABLE` with zero mock fallback. LightningVM is a self-verified portfolio system and has not undergone a third-party security audit.
 
 ---
 
@@ -123,4 +125,15 @@ Commit after coherent, verified units of work using clear prefixes (`docs:`, `ch
 | 5 | Guest execution over vsock with bounded limits | Completed (verified live on `/dev/kvm`) |
 | 6 | Scheduler, atomic reservations, expiry & reconciliation | Completed |
 | 7 | React frontend dashboard & WebSocket updates | Completed |
-| 8 | Prewarmed pool, benchmarks, threat model, public deployment | Completed (stack & KVM benchmarks verified; live domain awaiting external VPS) |
+| 8 | Prewarmed pool, benchmarks, threat model, deployment stack | Completed |
+| 9 | Hybrid public demo (AWS EC2 Control Plane + WireGuard + Local KVM, backups, alerts, docs) | Completed |
+
+---
+
+## Live Hybrid Deployment & Documentation Links
+
+- **Public App & API:** `https://lightningvm.duckdns.org` (`/api/v1`, `/api/v1/docs`)
+- **Benchmark Report:** [`benchmarks/reports/benchmark-report.md`](benchmarks/reports/benchmark-report.md) — Local `/dev/kvm` (`1471.10 ms` cold p50, `33.78 ms` prewarmed pool p50, `25.35 ms` snapshot restore p50) and live Hybrid WAN (`2888.46 ms` client p50, `15.0 ms` guest exec p50, `0%` failures across 15 samples)
+- **Deployment & Recovery Runbook:** [`docs/runbooks/deployment-and-security.md`](docs/runbooks/deployment-and-security.md)
+- **Infrastructure Plan:** [`docs/cloud_infrastructure_plan.md`](docs/cloud_infrastructure_plan.md)
+- **Threat Model:** [`docs/threat_model.md`](docs/threat_model.md)

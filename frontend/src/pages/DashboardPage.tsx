@@ -33,7 +33,8 @@ export function DashboardPage() {
 
   useEffect(() => {
     void loadData();
-  }, [loadData]);
+    void refreshUser();
+  }, [loadData, refreshUser]);
 
   const { connectionMode } = useVmUpdates({
     onRefresh: async () => {

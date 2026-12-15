@@ -147,7 +147,7 @@ Private endpoints protected by `Authorization: Bearer <HOST_AGENT_SHARED_TOKEN>`
 ## Milestone 6 & 7 Endpoints (`/api/v1/`)
 
 ### Dashboard Summary
-- `GET /api/v1/dashboard/summary` (`200 OK`): Returns the caller's aggregate VM counts (`active_vm_count`, `total_vm_count`), execution counts, provisioning latency `p50` / `p95` (ms) + sample count, and `runtime_mode` / `is_simulated`.
+- `GET /api/v1/dashboard/summary` (`200 OK`): Returns the caller's aggregate VM counts (`active_vm_count`, `total_vm_count`), execution counts, provisioning latency `p50` / `p95` (ms) + sample count, `runtime_mode` / `is_simulated`, and compute host availability (`compute_hosts_online`, `compute_hosts_total`).
 
 ### Live VM Lifecycle WebSocket
 - `WS /api/v1/ws/vms?token=<access_token>`: Authenticates a non-revoked user access JWT (`4001`/`1008` policy close when missing/invalid/revoked), subscribes to Redis pub/sub channel `lightningvm:vm_events:{user_id}`, emits `{"type": "connected", "user_id": "..."}` and sanitized `{"type": "vm.status_changed", "vm_id": "...", "status": "...", "from_status": "...", "event_type": "...", "runtime_mode": "...", "is_simulated": bool, "timestamp": "..."}` frames, and responds to `"ping"` with `{"type": "pong"}`. Clients fall back to HTTP polling when disconnected.

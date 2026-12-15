@@ -533,4 +533,65 @@ describe("LightningVM Frontend", () => {
     });
     expect(summaryCalls).toBeGreaterThan(callsBeforeDisconnect);
   });
+
+  it("displays clear Compute Host Offline status and banner when compute_hosts_online is 0", async () => {
+    setStoredTokens({
+      access_token: "jwt-offline-token",
+      refresh_token: "refresh-offline-token",
+      token_type: "bearer",
+      expires_in: 900,
+    });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/v1/users/me") {
+        return jsonResponse({
+          id: "u-off",
+          email: "demo@lightningvm.dev",
+          role: "user",
+          status: "active",
+          created_at: "2026-12-15T10:00:00Z",
+          quotas: {
+            active_vm_count: 0,
+            max_concurrent_vms: 2,
+            min_vm_ttl_seconds: 30,
+            default_vm_ttl_seconds: 600,
+            max_vm_ttl_seconds: 600,
+            max_execution_command_bytes: 16384,
+            max_execution_output_bytes: 65536,
+          },
+        });
+      }
+      if (url === "/api/v1/dashboard/summary") {
+        return jsonResponse({
+          active_vm_count: 0,
+          total_vm_count: 0,
+          total_execution_count: 0,
+          succeeded_execution_count: 0,
+          failed_execution_count: 0,
+          provisioning_latency_p50_ms: null,
+          provisioning_latency_p95_ms: null,
+          provisioning_sample_count: 0,
+          runtime_mode: "firecracker",
+          is_simulated: false,
+          compute_hosts_online: 0,
+          compute_hosts_total: 1,
+        });
+      }
+      if (url.startsWith("/api/v1/vms?")) {
+        return jsonResponse({ items: [], next_cursor: null });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("/dashboard");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("compute-host-indicator")).toHaveTextContent("Compute: Offline");
+    });
+    expect(screen.getByTestId("compute-offline-banner")).toHaveTextContent(
+      /Compute Host Offline/i,
+    );
+    expect(screen.queryByTestId("simulated-runtime-banner")).not.toBeInTheDocument();
+  });
 });

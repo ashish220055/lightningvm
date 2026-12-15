@@ -1,7 +1,10 @@
 # LightningVM — Cloud Infrastructure, Networking & Provisioning Plan
 
-> **Status:** Finalized infrastructure blueprint (no servers purchased or provisioned automatically).
-> **Target Environment:** Two-node split topology pairing a **Public Control Plane Server** with a **Private KVM Compute Server** connected over an encrypted **WireGuard** tunnel (`wg0`) with **mTLS (`CERT_REQUIRED`)**, per-host revocable credentials, and HMAC-SHA256 replay protection ([ADR-0001](adr/0001-secure-control-plane-host-agent-channel.md)).
+> **Status:** Active Hybrid Portfolio Deployment (`https://lightningvm.duckdns.org`) + Dedicated Cloud Research Blueprint.
+> **Deployed Hybrid Configuration (User-Approved Free/Minimal-Cost Override):**
+> - **Role A (Public Control Plane):** AWS EC2 `t4g.small` (`aarch64` ARM64, 2 vCPU, `1.8 GiB` RAM + `2 GiB` swapfile, `29 GB` EBS, `ap-south-1`, IP `16.179.219.20`, free DuckDNS domain `lightningvm.duckdns.org` + free Let's Encrypt TLS via Caddy). Zero paid ALB, NAT Gateway, or managed RDS.
+> - **Role B (Private Compute Node):** Local WSL2 Ubuntu 24.04 (`x86_64`, `AMD Ryzen 7 7840HS`, 16 vCPU, `/dev/kvm`, `Firecracker v1.18.0`, `systemd`-managed Host Agent) initiating an outbound **WireGuard** tunnel (`10.80.0.2/24` ↔ `10.80.0.1/24`) with **mTLS (`CERT_REQUIRED`)**, per-host revocable DB credentials, and HMAC-SHA256 replay protection ([ADR-0001](adr/0001-secure-control-plane-host-agent-channel.md)).
+> - The Hetzner Cloud + Hetzner Server Auction specification below remains the recommended zero-mock 24/7 co-located datacenter architecture when bare-metal cloud compute is desired.
 
 ---
 

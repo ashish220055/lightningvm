@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Hybrid Public Demo Release (Stages 1–9):**
+  - Deployed Public Control Plane on AWS EC2 `t4g.small` (`aarch64` ARM64, `https://lightningvm.duckdns.org`) via Caddy + Docker Compose, paired over WireGuard (`wg0`) with mTLS + HMAC-SHA256 to a local WSL2 Ubuntu 24.04 `/dev/kvm` Firecracker `v1.18.0` node.
+  - Added WireGuard-only `:8443` mTLS listener, bounded request body (`2MB`) + backend proxy timeouts, and explicit `404` edge blocking on `/internal/*` and `/metrics*` in `infra/deploy/Caddyfile`.
+  - Fixed `host-agent/app/firecracker.py` `_vsock_request` `StreamReader` limit (`1 MiB`) so `65536`-byte truncated guest stdout JSON lines do not trigger `ValueError`.
+  - Added backend Prometheus host/capacity/dependency gauges (`lightningvm_hosts_count`, `lightningvm_host_vcpu_*`, `lightningvm_host_memory_mb_*`, `lightningvm_dependency_healthy`), updated `infra/prometheus/alerts.yml`, expanded Grafana dashboard to 8 panels, hardened `infra/deploy/backup-postgres.sh`, and added `infra/deploy/restore-postgres.sh` + live restore verification.
+  - Added live `compute_hosts_online` / `compute_hosts_total` telemetry to `/api/v1/dashboard/summary`, frontend `Compute: Online/Offline` indicator + fail-closed offline banner (`Layout.tsx`), live header quota synchronization, and expanded runbook/troubleshooting/benchmark docs.
+
 - **Control Plane <-> Host Agent Security Hardening ([ADR-0001](docs/adr/0001-secure-control-plane-host-agent-channel.md)):**
   - Added mutually authenticated TLS (`HOST_AGENT_TLS_*` / `LIGHTNINGVM_AGENT_TLS_*`, `CERT_REQUIRED`) and fail-closed production validators rejecting plaintext HTTP, missing mTLS certificates, weak secrets, or identical bearer/HMAC keys.
   - Added Alembic migration `0005_secure_agent_creds` introducing `host_agent_credentials` (HMAC-hashed one-time `lvm_boot_...` -> per-host `lvm_agent_...` exchange, strict `host_id` & `agent_identity` binding, rotation, immediate revocation, and `backend/scripts/manage_host_credentials.py`) plus `executions.(vm_id, idempotency_key)` & `request_payload_hash`.

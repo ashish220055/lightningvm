@@ -28,3 +28,5 @@ class DashboardSummaryResponse(BaseModel):
     provisioning_sample_count: int
     runtime_mode: str
     is_simulated: bool
+    compute_hosts_online: int = 1
+    compute_hosts_total: int = 1

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.core.exceptions import AppError
 from app.db.models.execution import Execution
+from app.db.models.host import Host
 from app.db.models.user import User
 from app.db.models.vm import Vm
 from app.integrations.vm_runtime import VMRuntimeAdapter
@@ -144,6 +145,15 @@ async def get_dashboard_summary(
         if ready_at is not None
     )
 
+    if runtime.is_simulated:
+        compute_hosts_online = 1
+        compute_hosts_total = 1
+    else:
+        compute_hosts_total = int(await db.scalar(select(func.count(Host.id))) or 0)
+        compute_hosts_online = int(
+            await db.scalar(select(func.count(Host.id)).where(Host.status == "online")) or 0
+        )
+
     return DashboardSummaryResponse(
         active_vm_count=active_vm_count,
         total_vm_count=total_vm_count,
@@ -155,4 +165,6 @@ async def get_dashboard_summary(
         provisioning_sample_count=len(latencies_ms),
         runtime_mode=runtime.runtime_name,
         is_simulated=runtime.is_simulated,
+        compute_hosts_online=compute_hosts_online,
+        compute_hosts_total=compute_hosts_total,
     )

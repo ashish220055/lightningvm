@@ -284,8 +284,8 @@ integration.
 -   Create VM form using available profiles.
 -   Live status via WebSocket; polling fallback.
 -   Execution console with output and exit status.
--   Latency and usage charts.
--   Clear warning when using mock runtime.
+-   Latency, usage, and live compute host online/offline status (`compute_hosts_online` / `compute_hosts_total` on `GET /api/v1/dashboard/summary`).
+-   Clear warning banners when compute nodes are offline or when using mock runtime.
 
 ## 5. Host-agent tasks
 

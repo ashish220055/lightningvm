@@ -42,3 +42,22 @@
 1. **Cold Boot Does Not Meet 500 ms Under Current Conditions:** Full cold boot on nested WSL2 `/dev/kvm` (`1471.10 ms` p50, `1802.80 ms` p95) is dominated by per-VM rootfs copy, kernel initialization, and Alpine user-space init before `guest_agent.py` binds `AF_VSOCK` port `5050`.
 2. **Prewarmed Pool Meets the <500 ms Objective Reliably:** Claiming an already-booted microVM from `prewarmed_vms` via `SELECT ... FOR UPDATE SKIP LOCKED` reduces end-to-end API provisioning latency to `33.78 ms` p50 (`55.89 ms` p95) over 100 real PostgreSQL/Redis requests, while background replenisher workers absorb cold-boot latency asynchronously.
 3. **Guest Execution Speed:** Once ready, running Python workloads over `AF_VSOCK` completes in `18.78 ms` p50 (`27.37 ms` p95) with bounded process-group isolation and clean `~77 ms` teardown.
+
+---
+
+## 4. Live Hybrid Public Benchmark (`https://lightningvm.duckdns.org` → AWS EC2 + WireGuard + Local KVM)
+
+Measured during Stage 7 end-to-end verification across the live split hybrid topology (`ENABLE_PREWARMED_POOL=false`, cold-boot path, real Firecracker `v1.18.0`, zero mock fallback):
+
+- **Public Control Plane:** AWS EC2 `t4g.small` (`Linux 7.0.0-1021-aws aarch64`, 2 vCPU, `1.8 GiB` RAM + `2 GiB` swap, Caddy HTTPS at `https://lightningvm.duckdns.org`)
+- **Private Compute Node:** Local WSL2 Ubuntu 24.04 (`Linux 6.18.33.2-microsoft-standard-WSL2 x86_64`, `AMD Ryzen 7 7840HS`, 16 vCPU, `/dev/kvm`, `Firecracker v1.18.0`) connected over WireGuard (`10.80.0.1` ↔ `10.80.0.2`, ~280–290 ms WAN RTT) + mTLS + HMAC-SHA256
+- **Guest Image / Profile:** `python-slim-v1:1.0.0` / `small` (`1` vCPU, `256` MiB RAM)
+
+| Metric / Operation | Samples | Failures | Min (ms) | p50 (ms) | p95 (ms) | p99 (ms) | Max (ms) | Notes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| **Client End-to-End Boot (`POST /api/v1/vms` → `ready`)** | 15 | 0 (`0.0%`) | 2874.67 | **2888.46** | **4331.64** | 6308.91 | 6803.23 | External HTTPS + WG polling RTT |
+| **Server Provisioning (`ready_at - requested_at`)** | 15 | 0 (`0.0%`) | 2415.60 | **2498.57** | **3767.02** | 5682.50 | 6161.37 | Includes mTLS/WG round-trips + Firecracker boot |
+| **Client End-to-End Execution (`POST .../executions` → `succeeded`)** | 15 | 0 (`0.0%`) | — | **1567.75** | **1586.98** | 1591.62 | — | Over HTTPS + WG + vsock |
+| **Pure Guest Execution (`duration_ms`)** | 15 | 0 (`0.0%`) | — | **15.0** | **18.3** | 18.86 | — | Inside Firecracker guest over `AF_VSOCK` |
+
+*Honesty note:* Cold-boot provisioning over the hybrid home-NAT ↔ AWS `ap-south-1` WireGuard link (`~2.50 s` server p50) adds ~1 second of WAN/TLS control-plane round-trips on top of raw local KVM cold boot (`~1.47 s` p50). Co-locating Role A and Role B on the same LAN/datacenter or enabling `PREWARMED_POOL_SIZE>=2` eliminates WAN cold-boot overhead.

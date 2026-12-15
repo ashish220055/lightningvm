@@ -145,3 +145,19 @@ Verify from an external client:
 ## 5. Deployment Reference
 
 The live hybrid production deployment runs the Control Plane on AWS EC2 `t4g.small` (`lightningvm.duckdns.org`, `16.179.219.20`) and the KVM/Firecracker Compute Plane on a privately connected local WSL2 Ubuntu 24.04 machine over WireGuard (`10.80.0.1` <-> `10.80.0.2`).
+
+---
+
+## 6. Troubleshooting Guide
+
+1. **`503 NO_CAPACITY_AVAILABLE` when launching a VM (`Compute: Offline` banner shown):**
+   - Expected fail-closed behavior whenever the private KVM machine is asleep, offline, or disconnected from WireGuard (mock fallback is never used silently in `VM_RUNTIME=firecracker`).
+   - Verify `sudo systemctl status wg-quick@wg0 lightningvm-host-agent` on the WSL2 compute node and `ping -c 3 10.80.0.1`.
+2. **Caddy returns `421` on internal mTLS `:8443` (`strict_sni_host`):**
+   - Caddy requires a matching TLS SNI hostname (`control-plane.internal`), not a raw IP literal `10.80.0.1`. Ensure `/etc/hosts` on the compute node maps `10.80.0.1 control-plane.internal` and `LIGHTNINGVM_AGENT_CONTROL_PLANE_URL=https://control-plane.internal:8443`.
+3. **Firewall rules appear ignored for Docker-published ports (`8443`):**
+   - Docker DNAT routes published bridge ports through `FORWARD` / `DOCKER-USER` rather than host `INPUT`. Inspect or temporarily isolate WireGuard Docker traffic with `iptables -L DOCKER-USER -v`.
+4. **`Guest agent unavailable (ValueError)` on large stdout (`>64 KiB`):**
+   - Caused by `asyncio.open_unix_connection` defaulting `StreamReader.limit` to `65536`. Fixed in `59c7b5a` (`limit=1024 * 1024`); ensure `/opt/lightningvm/host-agent/app/firecracker.py` matches `main` and restart `lightningvm-host-agent`.
+5. **Prometheus alerts firing or Grafana unreachable publicly:**
+   - Grafana (`127.0.0.1:3000`) and Prometheus (`127.0.0.1:9090`) are intentionally bound to loopback on EC2. Tunnel securely via `ssh -L 3000:127.0.0.1:3000 -L 9090:127.0.0.1:9090 ubuntu@16.179.219.20`.

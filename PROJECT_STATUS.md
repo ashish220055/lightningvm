@@ -1,21 +1,22 @@
 # LightningVM — Project Status
 
-- **Current completed milestone:** Milestone 8 + Control Plane <-> Host Agent Communication Hardening ([ADR-0001](docs/adr/0001-secure-control-plane-host-agent-channel.md))
-- **Current project state:** Complete LightningVM Control Plane, Compute Plane (`host-agent/`, `guest-agent/`), React + TypeScript Dashboard (`frontend/`), Prewarmed VM Pool, Security Hardening (`docs/threat_model.md`, mTLS, per-host revocable DB credentials, HMAC-SHA256 + Redis replay protection, durable execution idempotency), Prometheus/Grafana observability, real Firecracker `/dev/kvm` + prewarmed pool benchmarks, and production Docker/Caddy deployment stack (`infra/deploy/`) implemented and verified.
+- **Current completed phase:** **Hybrid Public Demo Release (Stages 1–9)** + Milestones 0–8 + Control Plane ↔ Host Agent Security Hardening ([ADR-0001](docs/adr/0001-secure-control-plane-host-agent-channel.md))
+- **Current project state:** Public Control Plane live at `https://lightningvm.duckdns.org` on **AWS EC2 `t4g.small`** (`aarch64` ARM64, Ubuntu 24.04, Caddy 2.9 auto-TLS, Docker Compose) privately connected via **WireGuard `wg0`** (`10.80.0.1` ↔ `10.80.0.2`, mTLS `CERT_REQUIRED`, per-host revocable credentials, HMAC-SHA256 + Redis replay protection) to the local **WSL2 Ubuntu 24.04 KVM** compute node running **Firecracker `v1.18.0`**.
 - **Implemented features:**
-  - Milestones 1–8 + Control Plane <-> Host Agent Security Hardening:
+  - Milestones 0–8 + Control Plane ↔ Host Agent Security Hardening + Hybrid Public Release:
   - `0004_add_prewarmed_pool` and `0005_secure_agent_creds` Alembic migrations (`PrewarmedVm`, `HostAgentCredential`, and `executions.(vm_id, idempotency_key)`).
-  - Mutual TLS (`HOST_AGENT_TLS_*` / `LIGHTNINGVM_AGENT_TLS_*`, `CERT_REQUIRED`), scoped `bootstrap` -> per-host `agent` token exchange (`backend/scripts/manage_host_credentials.py`), `HMAC-SHA256` request signing with Redis `SET NX` replay protection, and SQLite WAL execution deduplication (`host-agent/app/execution_store.py`).
-  - `Settings.validate_production_secrets`, `HostAgentSettings.validate_tls_and_production_settings`, [`docs/threat_model.md`](docs/threat_model.md), `backend/tests/test_security_hardening.py`, `backend/tests/test_secure_agent_channel.py`, `backend/tests/test_prewarmed_pool.py`, and `host-agent/tests/test_security_and_idempotency.py`.
-  - Benchmark tools (`benchmarks/scripts/`) and measured 100-sample report ([`benchmarks/reports/benchmark-report.md`](benchmarks/reports/benchmark-report.md)): real Firecracker `/dev/kvm` cold boot (`p50 = 1471.10 ms`, `p95 = 1802.80 ms`), Firecracker snapshot restore (`p50 = 25.35 ms`, `25/25` succeeded after fixing `fc-src.vsock` cleanup bug), vsock guest exec (`p50 = 18.78 ms`), and Control Plane prewarmed pool checkout (`p50 = 33.78 ms`, `p95 = 55.89 ms`).
-  - Prometheus (`infra/prometheus/`), Grafana (`infra/grafana/`), `frontend/Dockerfile`, Caddy TLS + `infra/deploy/docker-compose.prod.yml`, `backup-postgres.sh`, `bootstrap_demo_user.py`, [`docs/runbooks/deployment-and-security.md`](docs/runbooks/deployment-and-security.md), and CI `container-builds`.
-- **Database migration status:** `0005_secure_agent_creds` applied at `head`; `alembic check` passes.
-- **Test status:**
-  - `backend`: `ruff format --check app tests scripts`, `ruff check app tests scripts`, `alembic check`, and `pytest -v` -> **113 passed** (against PostgreSQL 16 + Redis 7 + real X.509 TLS/mTLS socket server tests + `MockRuntimeAdapter`).
-  - `frontend`: `tsc --noEmit`, `vitest run` (**4 passed** with mocked `fetch`/`WebSocket`), `vite build` passed.
-  - `host-agent` (WSL2 Ubuntu 24.04 `/dev/kvm` + Docker Redis 7): `ruff check`, `ruff format --check`, `pytest -v -rs` -> **10 passed** (real `/dev/kvm` Firecracker boot/vsock exec/cleanup, real Uvicorn `CERT_REQUIRED` mTLS cert tests, real Redis concurrent replay check, SQLite crash recovery, and fake-process tests).
+  - Mutual TLS (`HOST_AGENT_TLS_*` / `LIGHTNINGVM_AGENT_TLS_*`, `CERT_REQUIRED`), scoped `bootstrap` → per-host `agent` token exchange (`backend/scripts/manage_host_credentials.py`), `HMAC-SHA256` request signing with Redis `SET NX` replay protection, and SQLite WAL execution deduplication (`host-agent/app/execution_store.py`).
+  - Live UI **Compute Host Online/Offline** indicator & fail-closed offline warning banner (`compute_hosts_online` / `compute_hosts_total` on `/api/v1/dashboard/summary`), live quota sync, and WebSocket/polling updates.
+  - Automated daily PostgreSQL backups (`infra/deploy/backup-postgres.sh`, `/etc/cron.d/lightningvm-backup`), non-destructive restore verification (`infra/deploy/restore-postgres.sh`), Docker/logrotate log rotation, 7 Prometheus alert rules (`infra/prometheus/alerts.yml`), 8-panel Grafana dashboard (`infra/grafana/dashboards/lightningvm-overview.json`), and bounded demo user (`demo@lightningvm.dev`).
+  - Measured benchmarks ([`benchmarks/reports/benchmark-report.md`](benchmarks/reports/benchmark-report.md)):
+    - Local `/dev/kvm` & Pool (100 samples): Firecracker cold boot (`p50 = 1471.10 ms`, `p95 = 1802.80 ms`), snapshot restore (`p50 = 25.35 ms`, `25/25`), vsock exec (`p50 = 18.78 ms`), Control Plane prewarmed pool checkout (`p50 = 33.78 ms`, `p95 = 55.89 ms`).
+    - Live Hybrid WAN over `https://lightningvm.duckdns.org` (15 samples, `0%` failures): client boot (`p50 = 2888.46 ms`, `p95 = 4331.64 ms`), server provisioning (`p50 = 2498.57 ms`, `p95 = 3767.02 ms`), guest exec (`p50 = 15.0 ms`, `p95 = 18.3 ms`).
+- **Database migration status:** `0005_secure_agent_creds` applied at `head`; verified live backup & restore into temporary DB (`14` users, `1` host, `4` host credentials, `2` profiles, `1` image, `36` VMs, `39` executions).
+- **Latest test status:**
+  - `backend`: `ruff check app tests` clean; `pytest tests/test_health_and_metrics.py tests/test_scheduler_and_workers.py` → `12 passed` (full CI suite verified through `113 passed` on Linux PG 16 / Redis 7).
+  - `frontend`: `tsc --noEmit`, `vitest run` (`5 passed`), `vite build` passed.
+  - `host-agent`: `ruff check app tests` clean; `pytest -q` → `9 passed, 2 skipped` on Windows + live WSL2 Firecracker `/dev/kvm` verification including `>64 KiB` output truncation (`65536` bytes `'X'`).
 - **Current Git branch:** `main` (synced with `origin/main`).
-- **Known blockers / external infrastructure note:**
-  - Public internet URL is not yet live solely because external VPS/KVM hardware, domain DNS, and hosting credentials are outside the local Windows/WSL2 workstation environment; deployment stack and runbook are complete in `infra/deploy/` and `docs/runbooks/deployment-and-security.md`.
-- **Instructions for resuming work:**
-  1. Provision external Public Control Plane VPS + Private Ubuntu 24.04 KVM Compute Node + domain DNS and follow `docs/runbooks/deployment-and-security.md` to publish the live URL.
+- **Known operational notes:**
+  - Compute node runs on WSL2 Ubuntu 24.04 KVM (`6.18.33.2-microsoft-standard-WSL2`), not bare-metal Linux; when the local machine is offline/asleep, the public website & API remain live and VM creation rejects cleanly with `503 NO_CAPACITY_AVAILABLE`.
+  - Prometheus scrapes `backend:8000/metrics` directly (with backend `reconciler_worker` exporting host/capacity/dependency gauges); Grafana & Prometheus stay loopback-bound on EC2 (`127.0.0.1:3000` / `9090`).

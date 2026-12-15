@@ -462,15 +462,12 @@ hardened public sandbox.
 
 ### Demonstration deployment
 
--   Public HTTPS frontend and API on a small cloud VM or managed host.
--   PostgreSQL and Redis with persistent storage.
--   At least one dedicated Ubuntu 24.04 KVM-capable compute host running
-    Firecracker and the Host Agent.
--   Private authenticated connection between control plane and compute
-    host.
--   Domain name and TLS.
--   Public demo account with strict quotas and limited execution
-    profiles.
+-   Public HTTPS frontend and API on a small cloud VM or managed host (currently deployed on AWS EC2 `t4g.small` ARM64 at `https://lightningvm.duckdns.org` with Caddy + Docker Compose).
+-   PostgreSQL and Redis with persistent storage and daily `pg_dump` backups.
+-   At least one dedicated Ubuntu 24.04 KVM-capable compute host running Firecracker and the Host Agent (currently connected via outbound WireGuard tunnel `wg0` from a local WSL2 Ubuntu 24.04 `/dev/kvm` machine when online; if disconnected, the control plane stays online and rejects VM creation with `503 NO_CAPACITY_AVAILABLE` with zero mock fallback).
+-   Private authenticated connection between control plane and compute host (`wg0` + HTTPS + mTLS + per-host revocable credentials + HMAC-SHA256 + Redis replay protection).
+-   Domain name (`lightningvm.duckdns.org`) and Let's Encrypt TLS.
+-   Public demo account (`demo@lightningvm.dev`) with strict quotas and limited execution profiles.
 
 Do not assume every VPS provider supports nested virtualization or KVM.
 Verify `/dev/kvm`, provider policy and Firecracker compatibility before

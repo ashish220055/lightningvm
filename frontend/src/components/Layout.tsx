@@ -108,6 +108,26 @@ export function Layout({ children, summaryOverride, connectionMode }: LayoutProp
               </span>
             )}
 
+            {summary && !summary.is_simulated && summary.compute_hosts_online !== undefined && (
+              <span
+                data-testid="compute-host-indicator"
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium ${
+                  summary.compute_hosts_online > 0
+                    ? "border-emerald-700/60 bg-emerald-950/60 text-emerald-300"
+                    : "border-rose-700/60 bg-rose-950/60 text-rose-300"
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    summary.compute_hosts_online > 0 ? "bg-emerald-400" : "bg-rose-400"
+                  }`}
+                />
+                {summary.compute_hosts_online > 0
+                  ? `Compute: Online (${summary.compute_hosts_online}/${summary.compute_hosts_total ?? summary.compute_hosts_online})`
+                  : "Compute: Offline"}
+              </span>
+            )}
+
             {user?.quotas && (
               <span className="rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1 text-slate-300">
                 Quota: {user.quotas.active_vm_count}/{user.quotas.max_concurrent_vms} active VMs
@@ -126,6 +146,18 @@ export function Layout({ children, summaryOverride, connectionMode }: LayoutProp
             </button>
           </div>
         </div>
+
+        {summary && !summary.is_simulated && summary.compute_hosts_online === 0 && (
+          <div
+            role="status"
+            data-testid="compute-offline-banner"
+            className="border-t border-rose-700/50 bg-rose-950/80 px-4 py-2 text-center text-xs font-medium text-rose-200"
+          >
+            Compute Host Offline — The private Firecracker compute node is currently offline or
+            unreachable over WireGuard. Control plane history remains available; new microVM
+            launches require an online compute node (no silent mock fallback).
+          </div>
+        )}
 
         {summary?.is_simulated && (
           <div

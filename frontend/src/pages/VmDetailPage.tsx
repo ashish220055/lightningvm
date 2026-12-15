@@ -54,7 +54,10 @@ export function VmDetailPage() {
   const { connectionMode } = useVmUpdates({
     enabled: Boolean(vmId),
     vmId,
-    onRefresh: loadAll,
+    onRefresh: async () => {
+      await loadAll();
+      await refreshUser();
+    },
   });
 
   const hasActiveExecution = executions.some((ex) => ACTIVE_EXECUTION_STATUSES.has(ex.status));

@@ -61,6 +61,8 @@ export interface DashboardSummary {
   provisioning_sample_count: number;
   runtime_mode: string;
   is_simulated: boolean;
+  compute_hosts_online?: number;
+  compute_hosts_total?: number;
 }
 
 export interface ApiKeyMetadata {
