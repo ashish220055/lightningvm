@@ -30,6 +30,7 @@ from app.modules.users.router import router as users_router
 from app.modules.vm_images.router import router as vm_images_router
 from app.modules.vm_profiles.router import router as vm_profiles_router
 from app.modules.vms.router import router as vms_router
+from app.websocket.router import router as ws_router
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +90,7 @@ def create_app(
                         session_factory,
                         runtime,
                         resolved_settings.expiry_worker_interval_seconds,
+                        redis=redis_client,
                     )
                 )
             )
@@ -99,6 +101,7 @@ def create_app(
                         runtime,
                         resolved_settings,
                         resolved_settings.reconciler_worker_interval_seconds,
+                        redis=redis_client,
                     )
                 )
             )
@@ -152,6 +155,7 @@ def create_app(
     api_v1_router.include_router(vms_router)
     api_v1_router.include_router(executions_router)
     api_v1_router.include_router(usage_router)
+    api_v1_router.include_router(ws_router)
     application.include_router(api_v1_router)
 
     return application

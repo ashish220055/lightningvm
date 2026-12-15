@@ -24,6 +24,7 @@ from app.modules.executions.schemas import (
 from app.modules.executions.service import (
     cancel_execution_request,
     get_execution_detail,
+    list_vm_executions,
     submit_execution,
 )
 
@@ -66,6 +67,29 @@ async def create_execution(
         request_id=str(getattr(request.state, "request_id", "")),
         source_ip=get_client_ip(request),
         background_tasks=_get_background_tasks(request),
+    )
+
+
+@router.get(
+    "/vms/{vm_id}/executions",
+    response_model=list[ExecutionDetailResponse],
+    dependencies=[
+        Depends(rate_limit("api_executions_list", lambda s: s.api_rate_limit_per_minute))
+    ],
+)
+async def list_executions_for_vm(
+    vm_id: UUID,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[ExecutionDetailResponse]:
+    """List recent executions for an owned VM."""
+    return await list_vm_executions(
+        db,
+        _get_runtime(request),
+        vm_id=vm_id,
+        current_user=current_user,
+        source_ip=get_client_ip(request),
     )
 
 

@@ -312,6 +312,43 @@ async def get_execution_detail(
     return _to_detail_response(execution, runtime)
 
 
+async def list_vm_executions(
+    db: AsyncSession,
+    runtime: VMRuntimeAdapter,
+    *,
+    vm_id: UUID,
+    current_user: User,
+    source_ip: str | None,
+    limit: int = 50,
+) -> list[ExecutionDetailResponse]:
+    """List recent executions for an owned VM."""
+    vm = await db.get(Vm, vm_id)
+    if vm is None:
+        raise AppError(code="VM_NOT_FOUND", message="VM not found", status_code=404)
+    try:
+        assert_resource_owner(vm.user_id, current_user)
+    except AppError:
+        await record_audit_event(
+            db,
+            action="execution.access_denied",
+            resource_type="vm",
+            user_id=current_user.id,
+            resource_id=vm.id,
+            source_ip=source_ip,
+            commit=True,
+        )
+        raise
+
+    stmt = (
+        select(Execution)
+        .where(Execution.vm_id == vm_id)
+        .order_by(Execution.created_at.desc())
+        .limit(limit)
+    )
+    rows = (await db.scalars(stmt)).all()
+    return [_to_detail_response(row, runtime) for row in rows]
+
+
 async def cancel_execution_request(
     db: AsyncSession,
     runtime: VMRuntimeAdapter,

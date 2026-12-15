@@ -83,6 +83,7 @@ async def create_vm(
         request_id=str(getattr(request.state, "request_id", "")),
         source_ip=get_client_ip(request),
         background_tasks=_get_background_tasks(request),
+        redis=getattr(request.app.state, "redis", None),
     )
 
 
@@ -153,6 +154,7 @@ async def delete_vm(
         request_id=str(getattr(request.state, "request_id", "")),
         source_ip=get_client_ip(request),
         background_tasks=_get_background_tasks(request),
+        redis=getattr(request.app.state, "redis", None),
     )
 
 

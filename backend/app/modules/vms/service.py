@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import status
+from redis.asyncio import Redis
 from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -38,6 +39,7 @@ from app.modules.vms.schemas import (
     VmListResponse,
 )
 from app.modules.vms.state_machine import transition_vm_state
+from app.websocket.pubsub import publish_vm_event
 
 logger = logging.getLogger(__name__)
 
@@ -104,6 +106,7 @@ async def provision_vm_async(
     profile_data: dict[str, object],
     image_data: dict[str, object],
     request_id: str,
+    redis: Redis | None = None,
 ) -> None:
     """Execute asynchronous VM provisioning and persist lifecycle transitions."""
 
@@ -112,6 +115,7 @@ async def provision_vm_async(
             vm = await db.get(Vm, vm_id)
             if vm is None or vm.status in ("stopping", "stopped", "failed", "expired"):
                 return
+            prev_status = vm.status
             await transition_vm_state(
                 db,
                 vm,
@@ -123,6 +127,16 @@ async def provision_vm_async(
                 },
             )
             await db.commit()
+            await publish_vm_event(
+                redis,
+                user_id=vm.user_id,
+                vm_id=vm.id,
+                status=stage,
+                from_status=prev_status,
+                event_type=f"vm.{stage}",
+                runtime_mode=runtime.runtime_name,
+                is_simulated=runtime.is_simulated,
+            )
 
     runtime_req = RuntimeCreateRequest(
         vm_id=vm_id,
@@ -148,6 +162,7 @@ async def provision_vm_async(
             failure_message=exc.message,
             cleanup_completed=exc.cleanup_completed,
             request_id=request_id,
+            redis=redis,
         )
         return
     except Exception as exc:
@@ -160,6 +175,7 @@ async def provision_vm_async(
             failure_message=f"Unexpected runtime failure ({type(exc).__name__})",
             cleanup_completed=False,
             request_id=request_id,
+            redis=redis,
         )
         return
 
@@ -167,6 +183,7 @@ async def provision_vm_async(
         vm = await db.get(Vm, vm_id)
         if vm is None:
             return
+        prev_status = vm.status
         await transition_vm_state(
             db,
             vm,
@@ -178,6 +195,16 @@ async def provision_vm_async(
             },
         )
         await db.commit()
+        await publish_vm_event(
+            redis,
+            user_id=vm.user_id,
+            vm_id=vm.id,
+            status="ready",
+            from_status=prev_status,
+            event_type="vm.ready",
+            runtime_mode=result.runtime_mode,
+            is_simulated=result.is_simulated,
+        )
         if vm.ready_at is not None:
             elapsed = (vm.ready_at - vm.requested_at).total_seconds()
             VM_PROVISIONING_DURATION.labels(runtime_mode=result.runtime_mode).observe(
@@ -194,6 +221,7 @@ async def _handle_provisioning_failure(
     failure_message: str,
     cleanup_completed: bool,
     request_id: str,
+    redis: Redis | None = None,
 ) -> None:
     host_vm_id: str | None = None
     async with session_factory() as db:
@@ -202,6 +230,7 @@ async def _handle_provisioning_failure(
             return
         host_vm_id = vm.host_vm_id
         if vm.status not in ("failed", "stopped", "expired"):
+            prev_status = vm.status
             await transition_vm_state(
                 db,
                 vm,
@@ -214,6 +243,16 @@ async def _handle_provisioning_failure(
                 },
             )
             await db.commit()
+            await publish_vm_event(
+                redis,
+                user_id=vm.user_id,
+                vm_id=vm.id,
+                status="failed",
+                from_status=prev_status,
+                event_type="vm.failed",
+                runtime_mode=runtime.runtime_name,
+                is_simulated=runtime.is_simulated,
+            )
 
     if not cleanup_completed:
         try:
@@ -241,6 +280,16 @@ async def _handle_provisioning_failure(
                 )
                 await release_vm_capacity(db, vm_id=vm.id)
                 await db.commit()
+                await publish_vm_event(
+                    redis,
+                    user_id=vm.user_id,
+                    vm_id=vm.id,
+                    status="stopped",
+                    from_status="failed",
+                    event_type="vm.cleanup_completed",
+                    runtime_mode=runtime.runtime_name,
+                    is_simulated=runtime.is_simulated,
+                )
 
 
 async def stop_vm_async(
@@ -250,6 +299,7 @@ async def stop_vm_async(
     vm_id: UUID,
     host_vm_id: str | None,
     request_id: str,
+    redis: Redis | None = None,
 ) -> None:
     """Stop and clean up a VM asynchronously and persist stopped/failed state."""
     try:
@@ -272,11 +322,22 @@ async def stop_vm_async(
                     },
                 )
                 await db.commit()
+                await publish_vm_event(
+                    redis,
+                    user_id=vm.user_id,
+                    vm_id=vm.id,
+                    status="failed",
+                    from_status="stopping",
+                    event_type="vm.failed",
+                    runtime_mode=runtime.runtime_name,
+                    is_simulated=runtime.is_simulated,
+                )
         return
 
     async with session_factory() as db:
         vm = await db.get(Vm, vm_id)
         if vm is not None and vm.status in ("stopping", "failed", "expired"):
+            prev_status = vm.status
             await transition_vm_state(
                 db,
                 vm,
@@ -289,6 +350,16 @@ async def stop_vm_async(
             )
             await release_vm_capacity(db, vm_id=vm.id)
             await db.commit()
+            await publish_vm_event(
+                redis,
+                user_id=vm.user_id,
+                vm_id=vm.id,
+                status="stopped",
+                from_status=prev_status,
+                event_type="vm.stopped",
+                runtime_mode=result.runtime_mode,
+                is_simulated=result.is_simulated,
+            )
 
 
 def _matches_existing_vm(
@@ -318,6 +389,7 @@ async def create_vm_request(
     request_id: str,
     source_ip: str | None,
     background_tasks: set[asyncio.Task[None]] | None,
+    redis: Redis | None = None,
 ) -> VmAcceptedResponse:
     """Validate request, handle idempotency, persist queued VM, and start async provisioning."""
     profile = await resolve_enabled_profile(db, payload.profile)
@@ -431,6 +503,16 @@ async def create_vm_request(
     )
     await db.commit()
     await db.refresh(vm)
+    await publish_vm_event(
+        redis,
+        user_id=vm.user_id,
+        vm_id=vm.id,
+        status="queued",
+        from_status=None,
+        event_type="vm.queued",
+        runtime_mode=runtime.runtime_name,
+        is_simulated=runtime.is_simulated,
+    )
 
     VM_CREATE_REQUESTS_TOTAL.labels(profile=profile.name, outcome="accepted").inc()
 
@@ -455,6 +537,7 @@ async def create_vm_request(
             profile_data=profile_data,
             image_data=image_data,
             request_id=request_id,
+            redis=redis,
         ),
     )
 
@@ -574,6 +657,7 @@ async def request_vm_delete(
     request_id: str,
     source_ip: str | None,
     background_tasks: set[asyncio.Task[None]] | None,
+    redis: Redis | None = None,
 ) -> VmAcceptedResponse:
     """Request asynchronous VM stop and cleanup."""
     vm = await _load_owned_vm(db, vm_id=vm_id, current_user=current_user, source_ip=source_ip)
@@ -613,6 +697,7 @@ async def request_vm_delete(
                 vm_id=vm.id,
                 host_vm_id=vm.host_vm_id,
                 request_id=request_id,
+                redis=redis,
             ),
         )
         return VmAcceptedResponse(
@@ -640,6 +725,16 @@ async def request_vm_delete(
     )
     await db.commit()
     await db.refresh(vm)
+    await publish_vm_event(
+        redis,
+        user_id=vm.user_id,
+        vm_id=vm.id,
+        status="stopping",
+        from_status="ready",
+        event_type="vm.stopping",
+        runtime_mode=runtime.runtime_name,
+        is_simulated=runtime.is_simulated,
+    )
 
     _schedule_background_task(
         background_tasks,
@@ -649,6 +744,7 @@ async def request_vm_delete(
             vm_id=vm.id,
             host_vm_id=vm.host_vm_id,
             request_id=request_id,
+            redis=redis,
         ),
     )
 

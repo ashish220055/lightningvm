@@ -5,6 +5,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+from redis.asyncio import Redis
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
@@ -17,6 +18,7 @@ from app.modules.audit.service import record_audit_event
 from app.modules.metrics.service import VM_EXPIRATIONS_TOTAL, VM_RECONCILIATIONS_TOTAL
 from app.modules.scheduler.service import release_vm_capacity
 from app.modules.vms.state_machine import transition_vm_state
+from app.websocket.pubsub import publish_vm_event
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +28,7 @@ async def expire_due_vms_once(
     runtime: VMRuntimeAdapter,
     *,
     batch_limit: int = 50,
+    redis: Redis | None = None,
 ) -> int:
     """Expire ready VMs past expires_at, stop runtime resources, and release capacity."""
     now = datetime.now(UTC)
@@ -66,7 +69,18 @@ async def expire_due_vms_once(
                 user_id=vm.user_id,
                 resource_id=vm.id,
             )
+            expired_user_id = vm.user_id
             await db.commit()
+            await publish_vm_event(
+                redis,
+                user_id=expired_user_id,
+                vm_id=vm_id,
+                status="expired",
+                from_status="ready",
+                event_type="vm.expired",
+                runtime_mode=runtime.runtime_name,
+                is_simulated=runtime.is_simulated,
+            )
 
         cleaned_up = True
         try:
@@ -97,7 +111,18 @@ async def expire_due_vms_once(
                         details={"cleaned_up": True},
                     )
                     await release_vm_capacity(db, vm_id=vm.id)
+                    stopped_user_id = vm.user_id
                     await db.commit()
+                    await publish_vm_event(
+                        redis,
+                        user_id=stopped_user_id,
+                        vm_id=vm.id,
+                        status="stopped",
+                        from_status="expired",
+                        event_type="vm.expired_stopped",
+                        runtime_mode=runtime.runtime_name,
+                        is_simulated=runtime.is_simulated,
+                    )
                     VM_EXPIRATIONS_TOTAL.inc()
                     expired_count += 1
 
@@ -110,6 +135,7 @@ async def reconcile_cluster_once(
     settings: Settings,
     *,
     orphan_grace_seconds: float = 10.0,
+    redis: Redis | None = None,
 ) -> dict[str, int]:
     """Detect stale hosts, orphaned/stuck VMs, and host reservation drift."""
     now = datetime.now(UTC)
@@ -186,7 +212,11 @@ async def reconcile_cluster_once(
             continue
 
         cleaned = await _cleanup_orphaned_vm(
-            session_factory, runtime, vm_id=vm_row.id, reason=reason
+            session_factory,
+            runtime,
+            vm_id=vm_row.id,
+            reason=reason,
+            redis=redis,
         )
         if cleaned:
             VM_RECONCILIATIONS_TOTAL.labels(reason=reason).inc()
@@ -230,6 +260,7 @@ async def _cleanup_orphaned_vm(
     *,
     vm_id: UUID,
     reason: str,
+    redis: Redis | None = None,
 ) -> bool:
     async with session_factory() as db:
         vm = await db.get(Vm, vm_id)
@@ -254,6 +285,7 @@ async def _cleanup_orphaned_vm(
         vm = await db.get(Vm, vm_id)
         if vm is None or vm.status == "stopped":
             return False
+        previous_status = vm.status
         if vm.status not in ("stopping", "failed", "expired"):
             await transition_vm_state(
                 db,
@@ -263,6 +295,7 @@ async def _cleanup_orphaned_vm(
                 failure_message=f"VM reconciled by background worker ({reason})",
                 details={"reason": reason},
             )
+            previous_status = "failed"
         await transition_vm_state(
             db,
             vm,
@@ -279,7 +312,18 @@ async def _cleanup_orphaned_vm(
             resource_id=vm.id,
             details={"reason": reason},
         )
+        reconciled_user_id = vm.user_id
         await db.commit()
+        await publish_vm_event(
+            redis,
+            user_id=reconciled_user_id,
+            vm_id=vm.id,
+            status="stopped",
+            from_status=previous_status,
+            event_type="vm.reconciled_stopped",
+            runtime_mode=runtime.runtime_name,
+            is_simulated=runtime.is_simulated,
+        )
     return True
 
 
@@ -287,12 +331,14 @@ async def run_expiry_loop(
     session_factory: async_sessionmaker[AsyncSession],
     runtime: VMRuntimeAdapter,
     interval_seconds: float,
+    *,
+    redis: Redis | None = None,
 ) -> None:
     """Periodically expire VMs whose TTL has elapsed."""
     while True:
         await asyncio.sleep(interval_seconds)
         try:
-            await expire_due_vms_once(session_factory, runtime)
+            await expire_due_vms_once(session_factory, runtime, redis=redis)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -304,12 +350,14 @@ async def run_reconciliation_loop(
     runtime: VMRuntimeAdapter,
     settings: Settings,
     interval_seconds: float,
+    *,
+    redis: Redis | None = None,
 ) -> None:
     """Periodically check stale hosts, orphaned VMs, and reservation drift."""
     while True:
         await asyncio.sleep(interval_seconds)
         try:
-            await reconcile_cluster_once(session_factory, runtime, settings)
+            await reconcile_cluster_once(session_factory, runtime, settings, redis=redis)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
