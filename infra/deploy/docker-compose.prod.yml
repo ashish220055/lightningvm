@@ -47,14 +47,23 @@ services:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set}
       API_KEY_PEPPER: ${API_KEY_PEPPER:?API_KEY_PEPPER must be set}
       VM_RUNTIME: ${VM_RUNTIME:-firecracker}
-      HOST_AGENT_URL: ${HOST_AGENT_URL:?HOST_AGENT_URL must be set}
+      HOST_AGENT_URL: ${HOST_AGENT_URL:?HOST_AGENT_URL must be set (https:// over WireGuard)}
       HOST_AGENT_SHARED_TOKEN: ${HOST_AGENT_SHARED_TOKEN:?HOST_AGENT_SHARED_TOKEN must be set}
+      HOST_ADMIN_TOKEN: ${HOST_ADMIN_TOKEN:?HOST_ADMIN_TOKEN must be set}
+      HOST_AGENT_HMAC_SECRET: ${HOST_AGENT_HMAC_SECRET:?HOST_AGENT_HMAC_SECRET must be set (>=32 chars)}
+      HOST_AGENT_TLS_CA_FILE: /etc/lightningvm/tls/ca.crt
+      HOST_AGENT_TLS_CERT_FILE: /etc/lightningvm/tls/control-plane.crt
+      HOST_AGENT_TLS_KEY_FILE: /etc/lightningvm/tls/control-plane.key
+      ALLOW_INSECURE_HTTP_AGENT_IN_DEV: "false"
+      HOST_AGENT_MAX_CLOCK_SKEW_SECONDS: ${HOST_AGENT_MAX_CLOCK_SKEW_SECONDS:-60}
       ENABLE_PREWARMED_POOL: ${ENABLE_PREWARMED_POOL:-true}
       PREWARMED_POOL_SIZE: ${PREWARMED_POOL_SIZE:-2}
       PREWARMED_POOL_PROFILE: ${PREWARMED_POOL_PROFILE:-small}
       PREWARMED_POOL_IMAGE: ${PREWARMED_POOL_IMAGE:-python-slim-v1}
       DEFAULT_USER_MAX_CONCURRENT_VMS: ${DEFAULT_USER_MAX_CONCURRENT_VMS:-2}
       MAX_VM_TTL_SECONDS: ${MAX_VM_TTL_SECONDS:-600}
+    volumes:
+      - ./tls:/etc/lightningvm/tls:ro
     command: >
       sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
     healthcheck:

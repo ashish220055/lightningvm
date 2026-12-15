@@ -76,6 +76,8 @@ jobs:
       JWT_SECRET_KEY: ci-test-jwt-secret-key-placeholder-32-chars
       API_KEY_PEPPER: ci-test-api-key-pepper-placeholder
       HOST_AGENT_SHARED_TOKEN: ci-test-host-agent-token-placeholder
+      HOST_ADMIN_TOKEN: ci-test-host-admin-token-placeholder
+      HOST_AGENT_HMAC_SECRET: ci-test-host-agent-hmac-secret-32-chars!!
 
     steps:
       - name: Checkout repository
@@ -94,8 +96,8 @@ jobs:
       - name: Run Ruff lint and format check
         working-directory: backend
         run: |
-          ruff check app tests
-          ruff format --check app tests
+          ruff check app tests scripts
+          ruff format --check app tests scripts
 
       - name: Apply Alembic migrations and check drift
         working-directory: backend
@@ -110,6 +112,18 @@ jobs:
   host-agent-lint-and-test:
     name: Host Agent Lint & Unit Tests (No KVM)
     runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      LIGHTNINGVM_AGENT_REDIS_URL: redis://127.0.0.1:6379/1
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

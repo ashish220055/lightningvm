@@ -6,8 +6,21 @@
 
 ## 1. Authentication & Security Boundary
 
-- **Transport:** Private network / loopback / WireGuard / VPC TLS. Never expose Host Agent ports (`8090`) or Firecracker Unix sockets to the public internet.
-- **Credential:** `Authorization: Bearer <HOST_AGENT_SHARED_TOKEN>` verified using constant-time comparison (`hmac.compare_digest`).
+- **Transport:** Private WireGuard tunnel / private VPC subnet with HTTPS + **mutual TLS (mTLS)** (`SSLContext` `CERT_REQUIRED` verifying client and server certificates against configured CA). Production rejects plaintext HTTP (`ALLOW_INSECURE_HTTP_*` must be `false`).
+- **Per-Host Credentials (`host_agent_credentials`, Migration `0005`):**
+  - Operators mint short-lived one-time `bootstrap` tokens (`lvm_boot_...`) using `POST /internal/hosts/credentials/bootstrap` (authenticated with `HOST_ADMIN_TOKEN`).
+  - On startup, a Host Agent posts `/internal/hosts/register` with its bootstrap token and exchanges it once for a scoped `agent` credential (`lvm_agent_...`) bound to `(host_id, agent_identity)`. Only HMAC-SHA256 hashes are persisted in PostgreSQL.
+  - Agents authenticate subsequent `/internal/hosts/{host_id}/heartbeat`, `/reconcile`, and inbound management commands with their `lvm_agent_...` credential (or explicit fallback when enabled for local dev). A credential bound to Host A is rejected (`403 HOST_IDENTITY_MISMATCH`) if used for Host B.
+  - Operators can list, rotate, or immediately revoke per-host credentials via `/internal/hosts/credentials/*` or `backend/scripts/manage_host_credentials.py`.
+- **HMAC-SHA256 Request Signing & Replay Protection (Control Plane -> Host Agent):**
+  - All authenticated Control Plane -> Host Agent requests carry:
+    - `Authorization: Bearer <host_credential>`
+    - `X-Request-ID: <uuid_or_req_id>`
+    - `X-Request-Timestamp: <unix_epoch_seconds>`
+    - `X-Request-Nonce: <random_hex_nonce>`
+    - `X-Request-Signature: <hex_hmac_sha256>`
+  - Canonical signing string: `METHOD + PATH + TIMESTAMP + NONCE + SHA256(BODY)` signed with `HOST_AGENT_HMAC_SECRET` / `LIGHTNINGVM_AGENT_HMAC_SECRET` (kept strictly separate from TLS certs and bearer tokens).
+  - Host Agent rejects signatures failing constant-time `hmac.compare_digest`, clock drift > `±60s`, missing `X-Request-ID`, or reused nonces (`SET NX EX` in Redis), and fails closed with `503 REPLAY_PROTECTION_UNAVAILABLE` if Redis is unreachable.
 - **Rejection:** Public customer JWT access tokens and `lvm_...` customer API keys are **rejected** (`401`/`403`) on `/internal/hosts/*` and on all Host Agent endpoints.
 - **Allowlists:** The Control Plane sends only approved `profile`, `image_name`, `image_version`, `kernel_digest`, and `rootfs_digest`. The Host Agent resolves local paths strictly from its trusted manifest and never accepts arbitrary host filesystem paths, kernel command lines, or raw Firecracker JSON from callers.
 
@@ -80,6 +93,14 @@ Response (`200 OK`):
 }
 ```
 
+### `POST /internal/hosts/credentials/*` (operator `HOST_ADMIN_TOKEN`)
+Operator credential management endpoints (never accessible via public Caddy ingress or agent credentials):
+- `POST /internal/hosts/credentials/bootstrap`: mints a one-time `lvm_boot_...` token scoped to `agent_identity`.
+- `POST /internal/hosts/credentials/issue`: directly issues a scoped `lvm_agent_...` credential for an existing `host_id`.
+- `POST /internal/hosts/credentials/rotate`: revokes active credentials for `host_id` and issues a replacement `lvm_agent_...` token.
+- `POST /internal/hosts/credentials/revoke`: immediately revokes active credentials for `host_id` (or a specific `credential_id`).
+- `GET /internal/hosts/{host_id}/credentials`: lists credential metadata (prefix, type, expiry, revocation status) without exposing raw tokens.
+
 ### `GET /internal/hosts` and `POST /internal/hosts/{host_id}/status`
 Lists registered compute hosts and their `reserved_vcpu` / `reserved_memory_mb` accounting, or transitions a host's status (`online`, `offline`, `draining`, `maintenance`). Draining hosts reject new VM placements while existing VMs remain accessible and cleanable.
 
@@ -125,8 +146,11 @@ Terminates the Firecracker process (`SIGTERM` → `SIGKILL` fallback), removes A
 }
 ```
 
-### `POST /vms/{host_vm_id}/executions` (authenticated)
-Forwards a bounded command execution request to the guest agent over `<workspace>/vsock.sock`:
+### `POST /vms/{host_vm_id}/executions` (authenticated, durable idempotency by `execution_id`)
+Forwards a bounded command execution request to the guest agent over `<workspace>/vsock.sock` after recording the claim in SQLite WAL (`DurableExecutionStore`):
+- Completed `execution_id` with matching parameters returns cached `200 OK` without re-running in guest.
+- Currently in-flight `execution_id` returns `202 Accepted` (`status = "running"`).
+- Mismatched parameters return `409 EXECUTION_ID_CONFLICT`; executions interrupted by a Host Agent crash return `409 EXECUTION_DUPLICATE_UNRESOLVED` after restart recovery until resolved cleanly.
 ```json
 {
   "execution_id": "uuid",

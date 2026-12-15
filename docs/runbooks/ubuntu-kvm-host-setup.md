@@ -50,9 +50,9 @@ Create a non-login system user `lightningvm-agent` and add it to the `kvm` group
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin lightningvm-agent
 sudo usermod -aG kvm lightningvm-agent
 
-sudo mkdir -p /var/lib/lightningvm/images /var/lib/lightningvm/workspaces /etc/lightningvm
-sudo chown root:lightningvm-agent /var/lib/lightningvm/images
-sudo chmod 0750 /var/lib/lightningvm/images
+sudo mkdir -p /var/lib/lightningvm/images /var/lib/lightningvm/workspaces /etc/lightningvm /etc/lightningvm/tls
+sudo chown root:lightningvm-agent /var/lib/lightningvm/images /etc/lightningvm/tls
+sudo chmod 0750 /var/lib/lightningvm/images /etc/lightningvm/tls
 sudo chown lightningvm-agent:lightningvm-agent /var/lib/lightningvm/workspaces
 sudo chmod 0700 /var/lib/lightningvm/workspaces
 ```

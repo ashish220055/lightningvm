@@ -318,6 +318,10 @@ for historical attribution in v1.
 
   duration_ms             INTEGER                 nullable, \>= 0
 
+  idempotency_key         VARCHAR(128)            nullable
+
+  request_payload_hash    VARCHAR(64)             nullable
+
   created_at              TIMESTAMPTZ             NOT NULL
 
   started_at              TIMESTAMPTZ             nullable
@@ -372,8 +376,26 @@ credentials, raw API keys or sensitive guest output in `details`.
   created_at      TIMESTAMPTZ    NOT NULL
 
 Append-only application behavior. Record API key creation/revocation, VM
-create/delete, execution requests, admin host changes and
-security-relevant failures. Redact secrets.
+create/delete, execution requests, host credential lifecycle events, admin
+host changes and security-relevant failures. Redact secrets.
+
+### 3.11 `host_agent_credentials` (Migration `0005`)
+
+  Column           Type           Rules
+  ---------------- -------------- ----------------------------------------------------
+  id               UUID           PK
+  host_id          UUID           FK hosts.id, nullable until bootstrap claim
+  agent_identity   VARCHAR(120)   NOT NULL, bound to issuing host identity
+  credential_type  VARCHAR(20)    NOT NULL (`bootstrap` or `agent`)
+  token_prefix     VARCHAR(20)    NOT NULL (for operator display/logging only)
+  token_hash       VARCHAR(128)   NOT NULL, UNIQUE (HMAC-SHA256 hex digest)
+  expires_at       TIMESTAMPTZ    NOT NULL
+  revoked_at       TIMESTAMPTZ    nullable
+  last_used_at     TIMESTAMPTZ    nullable
+  created_at       TIMESTAMPTZ    NOT NULL
+
+Raw `lvm_boot_...` / `lvm_agent_...` tokens are shown once upon issuance or
+registration exchange and never stored in plaintext.
 
 ## 4. Indexes
 
@@ -402,6 +424,8 @@ Create these indexes in Alembic migrations:
   vms                     `(status, expires_at)`                       Expiry worker
 
   vms                     unique `(user_id, idempotency_key)`          Idempotent create
+
+  executions              unique `(vm_id, idempotency_key)`          Durable execution idempotency
 
   executions              `(vm_id, created_at DESC)`                   VM execution history
 

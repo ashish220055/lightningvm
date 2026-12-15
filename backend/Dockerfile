@@ -10,6 +10,7 @@ RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser
 
 COPY pyproject.toml ./
 COPY app ./app
+COPY scripts ./scripts
 COPY alembic.ini ./
 
 RUN pip install --upgrade pip && pip install .

@@ -260,9 +260,12 @@ integration.
 
 ### Host-agent client
 
--   Authenticated private communication.
--   Request IDs and idempotent operations.
--   Bounded timeouts and retry policy.
+-   Authenticated private communication (WireGuard + HTTPS + mTLS,
+    per-host revocable credentials, and HMAC-SHA256 request signing; see
+    [ADR-0001](docs/adr/0001-secure-control-plane-host-agent-channel.md)).
+-   Request IDs (`X-Request-ID`), nonce replay protection, and durable
+    execution idempotency (PostgreSQL + Host Agent SQLite WAL).
+-   Bounded timeouts and retry policy with pre-retry reconciliation.
 -   Structured error mapping.
 -   Agent health monitoring.
 

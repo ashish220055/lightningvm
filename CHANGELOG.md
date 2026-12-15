@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Control Plane <-> Host Agent Security Hardening ([ADR-0001](docs/adr/0001-secure-control-plane-host-agent-channel.md)):**
+  - Added mutually authenticated TLS (`HOST_AGENT_TLS_*` / `LIGHTNINGVM_AGENT_TLS_*`, `CERT_REQUIRED`) and fail-closed production validators rejecting plaintext HTTP, missing mTLS certificates, weak secrets, or identical bearer/HMAC keys.
+  - Added Alembic migration `0005_secure_agent_creds` introducing `host_agent_credentials` (HMAC-hashed one-time `lvm_boot_...` -> per-host `lvm_agent_...` exchange, strict `host_id` & `agent_identity` binding, rotation, immediate revocation, and `backend/scripts/manage_host_credentials.py`) plus `executions.(vm_id, idempotency_key)` & `request_payload_hash`.
+  - Added canonical `HMAC-SHA256` request signing (`METHOD + PATH + TIMESTAMP + NONCE + SHA256(BODY)`), `X-Request-ID`, `±60s` clock drift checks, and atomic Redis `SET NX EX` nonce replay protection failing closed (`503`) if Redis is unavailable.
+  - Added SQLite WAL `DurableExecutionStore` (`host-agent/app/execution_store.py`) preventing duplicate guest execution across retries, concurrent bursts, and Host Agent restarts.
+  - Updated `host-agent/systemd/lightningvm-host-agent.service`, `infra/deploy/{docker-compose.prod.yml,Caddyfile}`, `backend/Dockerfile`, `.github/workflows/ci.yml`, `.env.example`, `architecture.md`, `database_design.md`, `implementation_plan.md`, `docs/threat_model.md`, `docs/host_agent_protocol.md`, and `docs/runbooks/`.
+
 - **Milestone 8:** Prewarmed VM pool, real Firecracker/pool benchmarks, security hardening, observability, and deployment stack:
   - Added `prewarmed_vms` ORM model (`backend/app/db/models/pool.py`), Alembic migration `0004_add_prewarmed_pool`, pool manager & replenisher (`backend/app/modules/pool/service.py`), atomic `FOR UPDATE SKIP LOCKED` checkout on `POST /api/v1/vms` with cold fallback, and reconciliation support.
   - Added production secret validation (`Settings.validate_production_secrets`), threat model ([`docs/threat_model.md`](docs/threat_model.md)), and security hardening test suite (`backend/tests/test_security_hardening.py`) + prewarmed pool tests (`backend/tests/test_prewarmed_pool.py`).

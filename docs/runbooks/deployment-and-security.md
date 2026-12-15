@@ -11,21 +11,51 @@
    - Caddy routes `/api/*` and `/health/*` to `backend:8000`, routes `/*` to `frontend:80`, and explicitly returns `404` on `/internal/*` so Host Agent / internal routes are unreachable from the public internet.
 2. **Private KVM Compute Node** (dedicated Ubuntu 24.04 host with hardware `/dev/kvm`):
    - Follows [`ubuntu-kvm-host-setup.md`](ubuntu-kvm-host-setup.md) to verify `/dev/kvm` and `/dev/vhost-vsock`, install pinned Firecracker `v1.18.0`, build immutable `python-slim-v1` kernel/rootfs artifacts, and run `systemd/lightningvm-host-agent.service`.
-   - Connects to the Control Plane strictly over a private interface (WireGuard / private VPC subnet).
+   - Connects to the Control Plane strictly over a private **WireGuard** tunnel (`wg0`, e.g., Control Plane `10.8.0.1/24` <-> Compute Node `10.8.0.2/24`). Both directions enforce **HTTPS + mTLS (`CERT_REQUIRED`)**, **per-host DB-backed credentials**, and **HMAC-SHA256 + Redis replay protection**.
 
 ---
 
-## 2. Pre-Flight Checklist
+## 2. WireGuard, mTLS Certificates & Per-Host Credential Provisioning
+
+1. **Private WireGuard Overlay (`wg0`):**
+   - Configure `wg0` (`ListenPort = 51820` UDP) between Control Plane (`10.8.0.1/24`) and Compute Plane (`10.8.0.2/24`, allowing `AllowedIPs = 10.8.0.1/32` on compute node and `10.8.0.2/32` on control plane).
+   - Set `LIGHTNINGVM_AGENT_BIND_HOST=10.8.0.2` (never `0.0.0.0` on a public NIC) and bind UFW:
+     - `ufw allow in on wg0 to 10.8.0.2 port 8090 proto tcp` (Compute Node: Host Agent mTLS API only reachable from WireGuard peer).
+     - Deny public access to `8090`, `5432`, `6379`, `9090`, and `3000`. Firecracker API sockets remain restricted under `0700` per-VM workspace dirs (`0600`).
+2. **Mutual TLS Certificate Issuance (`/etc/lightningvm/tls/`):**
+   - Generate an offline/operator private CA (`ca.key` `0400`, `ca.crt` `0644`), then sign distinct short-lived leaf certificates with SANs (`IP:10.8.0.1`, `DNS:control-plane.internal` for Control Plane; `IP:10.8.0.2`, `DNS:kvm-node-01.internal` for Host Agent):
+     - Control Plane (`infra/deploy/tls/`, mounted `:ro` to `/etc/lightningvm/tls`): `ca.crt`, `control-plane.crt` (`0644`), `control-plane.key` (`0600`).
+     - Compute Node (`/etc/lightningvm/tls/`, owned `root:lightningvm-agent`): `ca.crt` (`0640`), `host-agent.crt` (`0640`), `host-agent.key` (`0440` or `0400` owned by `lightningvm-agent`).
+   - Rotate leaf certs before expiry by distributing new leaf certs signed by the same CA (zero downtime), or distribute a concatenated dual-CA bundle during CA rotation before dropping the old CA.
+3. **Per-Host Agent Credential Lifecycle (Bootstrap -> Agent Exchange):**
+   - Operator runs on Control Plane:
+     ```bash
+     python backend/scripts/manage_host_credentials.py issue-bootstrap \
+       --agent-identity host-agent-kvm-node-01 --ttl-hours 1
+     ```
+   - Put the returned one-time `lvm_boot_...` token in Compute Node `/etc/lightningvm/host-agent.env` (`0600`, `lightningvm-agent:lightningvm-agent`) as `LIGHTNINGVM_AGENT_CONTROL_PLANE_TOKEN`.
+   - On startup, Host Agent posts `/internal/hosts/register` with its bootstrap token and exchanges it once for a scoped `lvm_agent_...` credential bound to `host_id` + `agent_identity` (persisted `0600` to `credential_state_file`, and old bootstrap token marked consumed/revoked).
+   - Rotate or immediately revoke a compromised host credential:
+     ```bash
+     python backend/scripts/manage_host_credentials.py rotate --host-id <uuid>
+     python backend/scripts/manage_host_credentials.py revoke --host-id <uuid>
+     ```
+
+---
+
+## 3. Pre-Flight Checklist
 
 1. **Generate high-entropy secrets** (never reuse `.env.example` dev placeholders; `ENVIRONMENT=production` enforces secret validation at startup):
    - `POSTGRES_PASSWORD` (32+ chars)
    - `JWT_SECRET_KEY` (64 hex chars: `openssl rand -hex 32`)
    - `API_KEY_PEPPER` (32+ chars: `openssl rand -hex 24`)
-   - `HOST_AGENT_SHARED_TOKEN` (32+ chars: `openssl rand -hex 24`)
+   - `HOST_ADMIN_TOKEN` (32+ chars: `openssl rand -hex 24`)
+   - `HOST_AGENT_HMAC_SECRET` (64 hex chars: `openssl rand -hex 32`, separate from bearer credentials)
+   - `HOST_AGENT_SHARED_TOKEN` (distinct fallback token if configured)
    - `GRAFANA_ADMIN_PASSWORD`
 2. **Firewall & Network Segmentation:**
-   - Control Plane public firewall allows ONLY `80/tcp`, `443/tcp`, and restricted SSH. Keep `5432` (PostgreSQL), `6379` (Redis), `9090` (Prometheus), `3000` (Grafana), and `/internal/*` closed to the public internet.
-   - Compute Plane firewall allows `8090/tcp` ONLY from the Control Plane private/WireGuard IP. Firecracker API sockets and `vsock` UDS remain host-local `0600`.
+   - Control Plane public firewall allows ONLY `80/tcp`, `443/tcp`, `51820/udp` (WireGuard), and restricted SSH. Keep `5432` (PostgreSQL), `6379` (Redis), `9090` (Prometheus), `3000` (Grafana), `/metrics*`, and `/internal/*` closed to the public internet.
+   - Compute Plane firewall allows `8090/tcp` ONLY on `wg0` from `10.8.0.1` (`10.8.0.2:8090`). Allow `6379/tcp` ONLY on `wg0` if Host Agent validates nonces against Control Plane Redis over the encrypted WireGuard tunnel (or run a private Redis instance bound to `wg0`).
 3. **Strict Public Demo Quotas:**
    - Set low defaults in `.env` on production:
      - `DEFAULT_USER_MAX_CONCURRENT_VMS=2`
@@ -33,7 +63,7 @@
      - `ENABLE_PREWARMED_POOL=true`, `PREWARMED_POOL_SIZE=2`
    - Bootstrap a bounded demo user via `python backend/scripts/bootstrap_demo_user.py --email demo@<domain> --password <strong-password>`.
 4. **TLS, Backups & Monitoring:**
-   - Set `LIGHTNINGVM_DOMAIN` and `ACME_EMAIL` before starting `infra/deploy/docker-compose.prod.yml`; Caddy provisions Let's Encrypt TLS certificates automatically.
+   - Set `LIGHTNINGVM_DOMAIN`, `ACME_EMAIL`, `HOST_AGENT_URL=https://10.8.0.2:8090`, and TLS cert mounts (`./tls:/etc/lightningvm/tls:ro`) before starting `infra/deploy/docker-compose.prod.yml`; Caddy provisions Let's Encrypt TLS certificates automatically.
    - Schedule `infra/deploy/backup-postgres.sh` via cron (e.g., hourly/daily `pg_dump | gzip` with 14-day retention).
    - Enable Prometheus alerts ([`alerts.yml`](../../infra/prometheus/alerts.yml)) for control-plane downtime, p95 provisioning latency, execution error bursts, and depleted prewarmed pool.
 

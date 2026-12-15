@@ -274,10 +274,9 @@ isolation and host-side restrictions remain essential.
                                                         state, rate
                                                         limits
 
-  Control plane     Host Agent        Private HTTPS or  Provisioning
-                                      mutually          commands
-                                      authenticated     
-                                      channel           
+  Control plane     Host Agent        Private mTLS +    Provisioning &
+                                      HMAC over         exec commands
+                                      WireGuard         (replay-protected)
 
   Host Agent        Firecracker       Local process/API VM lifecycle
                                       socket            
@@ -430,8 +429,11 @@ Security is a core feature because the platform runs untrusted code.
 Required controls: - Firecracker runs on a dedicated Linux/KVM host. -
 Run Firecracker and the host agent with least privilege; separate
 identities where feasible. - Keep Firecracker API sockets local and
-permission-restricted. - Use a private control-plane-to-agent network
-and authenticated agent identity. - Enforce CPU, memory, disk, process,
+permission-restricted. - Use a private WireGuard control-plane-to-agent
+network with mutual TLS (mTLS), per-host revocable DB-backed credentials
+(see [ADR-0001](docs/adr/0001-secure-control-plane-host-agent-channel.md)),
+HMAC-SHA256 request signing with Redis replay protection, and durable
+execution idempotency. - Enforce CPU, memory, disk, process,
 execution-time and output limits. - Use immutable, approved guest
 images. - Do not mount host directories into guests. - Do not pass cloud
 credentials or control-plane secrets into guests. - Deny guest-to-host

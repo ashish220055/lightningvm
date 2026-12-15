@@ -10,7 +10,8 @@ Group=lightningvm-agent
 SupplementaryGroups=kvm
 EnvironmentFile=/etc/lightningvm/host-agent.env
 WorkingDirectory=/opt/lightningvm/host-agent
-ExecStart=/opt/lightningvm/host-agent/.venv/bin/uvicorn app.main:app --host ${LIGHTNINGVM_AGENT_BIND_HOST:-127.0.0.1} --port ${LIGHTNINGVM_AGENT_BIND_PORT:-8090}
+# Runs uvicorn via app.main.run_server() so TLS + ssl.CERT_REQUIRED mTLS options are enforced
+ExecStart=/opt/lightningvm/host-agent/.venv/bin/python -m app.main
 Restart=always
 RestartSec=3
 
@@ -19,7 +20,7 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadOnlyPaths=/var/lib/lightningvm/images
+ReadOnlyPaths=/var/lib/lightningvm/images /etc/lightningvm/tls
 ReadWritePaths=/var/lib/lightningvm/workspaces
 CapabilityBoundingSet=
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_VSOCK
