@@ -37,7 +37,7 @@ async def _run(args: argparse.Namespace) -> None:
                         expires_in_minutes=args.expires_in_minutes,
                     ),
                     settings=settings,
-                    source_ip="cli",
+                    source_ip=None,
                 )
                 print(
                     f"Bootstrap credential issued id={res.id} agent_identity={res.agent_identity} "
@@ -50,7 +50,7 @@ async def _run(args: argparse.Namespace) -> None:
                     host_id=UUID(args.host_id),
                     payload=IssueHostCredentialRequest(expires_in_days=args.expires_in_days),
                     settings=settings,
-                    source_ip="cli",
+                    source_ip=None,
                     rotate_existing=True,
                 )
                 print(
@@ -63,7 +63,7 @@ async def _run(args: argparse.Namespace) -> None:
                     db,
                     host_id=UUID(args.host_id),
                     credential_id=UUID(args.credential_id),
-                    source_ip="cli",
+                    source_ip=None,
                 )
                 print(f"Revoked credential {args.credential_id} for host {args.host_id}")
     finally:
