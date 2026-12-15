@@ -216,8 +216,11 @@ class FirecrackerManager:
         """Execute a Firecracker vsock CONNECT + single JSON-line request/response."""
         writer: asyncio.StreamWriter | None = None
         try:
+            # Bound reader lines at 1 MiB so max_output_bytes (up to 256 KiB per
+            # stream plus JSON envelope/escaping) fits cleanly without hitting the
+            # default 64 KiB StreamReader limit.
             reader, writer = await asyncio.wait_for(
-                asyncio.open_unix_connection(str(vsock_path)),
+                asyncio.open_unix_connection(str(vsock_path), limit=1024 * 1024),
                 timeout=2.0,
             )
             writer.write(f"CONNECT {self._settings.guest_vsock_port}\n".encode("ascii"))

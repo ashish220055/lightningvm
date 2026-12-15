@@ -408,3 +408,84 @@ async def test_reporter_register_and_reconcile_calls_control_plane(tmp_path: Pat
     assert calls[0][0] == "/internal/hosts/register"
     assert calls[1][0] == "/internal/hosts/33333333-3333-4333-8333-333333333333/reconcile"
     assert calls[1][1] == {"active_host_vm_ids": ["fc-1"]}
+
+
+async def test_vsock_request_handles_truncated_64kib_json_line(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """_vsock_request reads 64+ KiB JSON lines without hitting StreamReader's 64 KiB cap."""
+    import asyncio
+
+    sock_path = tmp_path / "vsock.sock"
+    big_stdout = "X" * 65536
+    response_line = (
+        json.dumps(
+            {
+                "status": "succeeded",
+                "exit_code": 0,
+                "stdout": big_stdout,
+                "stderr": "",
+                "duration_ms": 12,
+                "truncated": True,
+            }
+        )
+        + "\n"
+    ).encode("utf-8")
+
+    settings = HostAgentSettings(
+        enable_control_plane_sync=False,
+        shared_token="agent-token",
+        images_dir=tmp_path / "images",
+        workspaces_dir=tmp_path / "ws",
+    )
+    manager = FirecrackerManager(settings)
+
+    if hasattr(asyncio, "start_unix_server"):
+
+        async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            await reader.readline()  # CONNECT 5050
+            writer.write(b"OK 1073741824\n")
+            await writer.drain()
+            await reader.readline()  # JSON exec request
+            writer.write(response_line)
+            await writer.drain()
+            writer.close()
+
+        server = await asyncio.start_unix_server(handle_client, path=str(sock_path))
+        try:
+            data = await manager._vsock_request(sock_path, {"type": "exec", "execution_id": "e1"})
+        finally:
+            server.close()
+            await server.wait_closed()
+    else:
+        # Windows fallback: use real asyncio.StreamReader with the forwarded limit.
+        async def fake_open_unix_connection(_path: str, *, limit: int = 65536):  # type: ignore[no-untyped-def]
+            reader = asyncio.StreamReader(limit=limit)
+            reader.feed_data(b"OK 1073741824\n")
+            reader.feed_data(response_line)
+            reader.feed_eof()
+
+            class _DummyWriter:
+                def write(self, _data: bytes) -> None:
+                    pass
+
+                async def drain(self) -> None:
+                    pass
+
+                def close(self) -> None:
+                    pass
+
+                async def wait_closed(self) -> None:
+                    pass
+
+            return reader, _DummyWriter()
+
+        monkeypatch.setattr(
+            asyncio, "open_unix_connection", fake_open_unix_connection, raising=False
+        )
+        data = await manager._vsock_request(sock_path, {"type": "exec", "execution_id": "e1"})
+
+    assert data["status"] == "succeeded"
+    assert data["truncated"] is True
+    assert len(data["stdout"]) == 65536
