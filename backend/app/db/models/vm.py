@@ -123,6 +123,9 @@ class Vm(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False)
     idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
     host_vm_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    capacity_reserved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
     requested_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
