@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 _ROOT_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
@@ -59,6 +59,13 @@ class Settings(BaseSettings):
     reconciler_worker_interval_seconds: float = Field(default=30.0, gt=0.1)
     provisioning_timeout_seconds: int = Field(default=120, ge=5)
 
+    # Prewarmed VM pool
+    enable_prewarmed_pool: bool = False
+    prewarmed_pool_size: int = Field(default=0, ge=0, le=50)
+    prewarmed_pool_profile: str = "small"
+    prewarmed_pool_image: str = "python-slim-v1"
+    prewarmed_pool_interval_seconds: float = Field(default=10.0, gt=0.1)
+
     # Quotas & Execution guardrails
     default_user_max_concurrent_vms: int = Field(default=2, ge=1)
     min_vm_ttl_seconds: int = Field(default=30, ge=10)
@@ -80,6 +87,25 @@ class Settings(BaseSettings):
     @classmethod
     def normalize_log_level(cls, value: str) -> str:
         return value.upper()
+
+    @model_validator(mode="after")
+    def validate_production_secrets(self) -> "Settings":
+        """Reject placeholder development secrets when running in production."""
+        if self.environment == "production":
+            jwt_val = self.jwt_secret_key.get_secret_value()
+            pepper_val = self.api_key_pepper.get_secret_value()
+            host_tok = self.host_agent_shared_token.get_secret_value()
+            if len(jwt_val) < 32 or "replace-with-local-dev" in jwt_val or "change-me" in jwt_val:
+                raise ValueError(
+                    "JWT_SECRET_KEY must be a non-default >=32 char secret in production"
+                )
+            if "replace-with-local-dev" in pepper_val or len(pepper_val) < 16:
+                raise ValueError("API_KEY_PEPPER must be a non-default secret in production")
+            if "replace-with-local-dev" in host_tok or len(host_tok) < 16:
+                raise ValueError(
+                    "HOST_AGENT_SHARED_TOKEN must be a non-default secret in production"
+                )
+        return self
 
 
 @lru_cache

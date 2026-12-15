@@ -41,10 +41,9 @@ async def _ensure_mock_host_if_empty(db: AsyncSession) -> None:
     await db.execute(stmt)
 
 
-async def reserve_host_for_vm(
+async def reserve_least_loaded_host(
     db: AsyncSession,
     *,
-    vm: Vm,
     vcpu: int,
     memory_mb: int,
     settings: Settings,
@@ -95,11 +94,52 @@ async def reserve_host_for_vm(
 
     host.reserved_vcpu += vcpu
     host.reserved_memory_mb += memory_mb
-    vm.host_id = host.id
-    vm.capacity_reserved = True
-
     SCHEDULER_PLACEMENTS_TOTAL.labels(outcome="reserved").inc()
     return host
+
+
+async def reserve_host_for_vm(
+    db: AsyncSession,
+    *,
+    vm: Vm,
+    vcpu: int,
+    memory_mb: int,
+    settings: Settings,
+    is_simulated_runtime: bool,
+) -> Host:
+    """Select the least-loaded eligible online host and reserve CPU/memory for a VM."""
+    host = await reserve_least_loaded_host(
+        db,
+        vcpu=vcpu,
+        memory_mb=memory_mb,
+        settings=settings,
+        is_simulated_runtime=is_simulated_runtime,
+    )
+    vm.host_id = host.id
+    vm.capacity_reserved = True
+    return host
+
+
+async def decrement_host_capacity(
+    db: AsyncSession,
+    *,
+    host_id: UUID | None,
+    profile_id: UUID | None,
+) -> None:
+    """Safely decrement reserved host CPU/memory for a given profile."""
+    if host_id is None or profile_id is None:
+        return
+    profile = await db.get(VmProfile, profile_id)
+    if profile is None:
+        return
+    await db.execute(
+        update(Host)
+        .where(Host.id == host_id)
+        .values(
+            reserved_vcpu=func.greatest(0, Host.reserved_vcpu - profile.vcpu),
+            reserved_memory_mb=func.greatest(0, Host.reserved_memory_mb - profile.memory_mb),
+        )
+    )
 
 
 async def release_vm_capacity(db: AsyncSession, *, vm_id: UUID) -> bool:
@@ -117,17 +157,5 @@ async def release_vm_capacity(db: AsyncSession, *, vm_id: UUID) -> bool:
         return False
 
     host_id, profile_id = released
-    if host_id is not None:
-        profile = await db.get(VmProfile, profile_id)
-        if profile is not None:
-            await db.execute(
-                update(Host)
-                .where(Host.id == host_id)
-                .values(
-                    reserved_vcpu=func.greatest(0, Host.reserved_vcpu - profile.vcpu),
-                    reserved_memory_mb=func.greatest(
-                        0, Host.reserved_memory_mb - profile.memory_mb
-                    ),
-                )
-            )
+    await decrement_host_capacity(db, host_id=host_id, profile_id=profile_id)
     return True

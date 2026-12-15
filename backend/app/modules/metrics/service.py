@@ -79,3 +79,16 @@ VM_RECONCILIATIONS_TOTAL = Counter(
     labelnames=("reason",),
     registry=METRICS_REGISTRY,
 )
+
+VM_POOL_CHECKOUTS_TOTAL = Counter(
+    "lightningvm_vm_pool_checkouts_total",
+    "Total VM creation pool lookup outcomes (hit vs miss)",
+    labelnames=("outcome",),
+    registry=METRICS_REGISTRY,
+)
+
+VM_POOL_READY_VMS = Gauge(
+    "lightningvm_vm_pool_ready_vms",
+    "Number of ready microVMs currently available in the prewarmed pool",
+    registry=METRICS_REGISTRY,
+)

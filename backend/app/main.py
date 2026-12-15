@@ -24,6 +24,7 @@ from app.modules.executions.router import router as executions_router
 from app.modules.hosts.router import router as hosts_router
 from app.modules.metrics.router import router as metrics_router
 from app.modules.metrics.service import CONTROL_PLANE_BUILD_INFO
+from app.modules.pool.service import run_pool_replenisher_loop
 from app.modules.scheduler.workers import run_expiry_loop, run_reconciliation_loop
 from app.modules.usage.router import router as usage_router
 from app.modules.users.router import router as users_router
@@ -105,6 +106,19 @@ def create_app(
                     )
                 )
             )
+            if (
+                resolved_settings.enable_prewarmed_pool
+                and resolved_settings.prewarmed_pool_size > 0
+            ):
+                worker_tasks.append(
+                    asyncio.create_task(
+                        run_pool_replenisher_loop(
+                            session_factory,
+                            runtime,
+                            resolved_settings,
+                        )
+                    )
+                )
         try:
             yield
         finally:

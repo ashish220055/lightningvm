@@ -12,6 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import Settings
 from app.db.models.host import Host
+from app.db.models.pool import PrewarmedVm
 from app.db.models.vm import Vm, VmProfile
 from app.integrations.vm_runtime import RuntimeOperationError, RuntimeStopRequest, VMRuntimeAdapter
 from app.modules.audit.service import record_audit_event
@@ -222,11 +223,11 @@ async def reconcile_cluster_once(
             VM_RECONCILIATIONS_TOTAL.labels(reason=reason).inc()
             orphaned_vms_cleaned += 1
 
-    # 3. Repair any host reservation drift against active capacity_reserved=true VMs
+    # 3. Repair any host reservation drift against active capacity_reserved=true VMs & pool slots
     async with session_factory() as db:
         hosts = list((await db.scalars(select(Host).with_for_update())).all())
         for host in hosts:
-            row = (
+            vm_row_sum = (
                 await db.execute(
                     select(
                         func.coalesce(func.sum(VmProfile.vcpu), 0),
@@ -237,8 +238,19 @@ async def reconcile_cluster_once(
                     .where(Vm.host_id == host.id, Vm.capacity_reserved.is_(True))
                 )
             ).one()
-            expected_vcpu = int(row[0] or 0)
-            expected_mem = int(row[1] or 0)
+            pool_row_sum = (
+                await db.execute(
+                    select(
+                        func.coalesce(func.sum(VmProfile.vcpu), 0),
+                        func.coalesce(func.sum(VmProfile.memory_mb), 0),
+                    )
+                    .select_from(PrewarmedVm)
+                    .join(VmProfile, PrewarmedVm.profile_id == VmProfile.id)
+                    .where(PrewarmedVm.host_id == host.id, PrewarmedVm.capacity_reserved.is_(True))
+                )
+            ).one()
+            expected_vcpu = int(vm_row_sum[0] or 0) + int(pool_row_sum[0] or 0)
+            expected_mem = int(vm_row_sum[1] or 0) + int(pool_row_sum[1] or 0)
             if host.reserved_vcpu != expected_vcpu or host.reserved_memory_mb != expected_mem:
                 host.reserved_vcpu = expected_vcpu
                 host.reserved_memory_mb = expected_mem

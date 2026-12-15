@@ -27,6 +27,7 @@ from app.integrations.vm_runtime import (
 )
 from app.modules.audit.service import record_audit_event
 from app.modules.metrics.service import VM_CREATE_REQUESTS_TOTAL, VM_PROVISIONING_DURATION
+from app.modules.pool.service import claim_ready_pool_slot, replenish_pool_once
 from app.modules.scheduler.service import release_vm_capacity, reserve_host_for_vm
 from app.modules.usage.service import enforce_vm_creation_quota
 from app.modules.vm_images.service import resolve_enabled_image
@@ -462,6 +463,92 @@ async def create_vm_request(
                 is_simulated=runtime.is_simulated,
             )
         raise
+
+    claimed_slot = None
+    if settings.enable_prewarmed_pool:
+        claimed_slot = await claim_ready_pool_slot(
+            db,
+            profile_id=profile.id,
+            image_id=image.id,
+            vm=vm,
+            settings=settings,
+        )
+
+    if claimed_slot is not None:
+        db.add(
+            VmEvent(
+                vm_id=vm.id,
+                event_type="vm.queued",
+                from_status=None,
+                to_status="queued",
+                details={
+                    "profile": profile.name,
+                    "image": f"{image.name}:{image.version}",
+                    "ttl_seconds": ttl_seconds,
+                    "host_id": str(claimed_slot.host_id),
+                    "pool_slot_id": str(claimed_slot.id),
+                    "runtime_mode": runtime.runtime_name,
+                    "is_simulated": runtime.is_simulated,
+                },
+            )
+        )
+        for stage in ("provisioning", "starting", "ready"):
+            await transition_vm_state(
+                db,
+                vm,
+                stage,
+                host_vm_id=claimed_slot.host_vm_id,
+                event_type=f"vm.{stage}" if stage != "provisioning" else "vm.pool_claimed",
+                details={
+                    "pool_slot_id": str(claimed_slot.id),
+                    "runtime_mode": runtime.runtime_name,
+                    "is_simulated": runtime.is_simulated,
+                },
+            )
+        await record_audit_event(
+            db,
+            action="vm.create_from_pool",
+            resource_type="vm",
+            user_id=user.id,
+            resource_id=vm.id,
+            details={
+                "profile": profile.name,
+                "image": f"{image.name}:{image.version}",
+                "pool_slot_id": str(claimed_slot.id),
+                "runtime_mode": runtime.runtime_name,
+            },
+            source_ip=source_ip,
+        )
+        await db.commit()
+        await db.refresh(vm)
+        await publish_vm_event(
+            redis,
+            user_id=vm.user_id,
+            vm_id=vm.id,
+            status="ready",
+            from_status="queued",
+            event_type="vm.ready",
+            runtime_mode=runtime.runtime_name,
+            is_simulated=runtime.is_simulated,
+        )
+        if vm.ready_at is not None:
+            elapsed = (vm.ready_at - vm.requested_at).total_seconds()
+            VM_PROVISIONING_DURATION.labels(runtime_mode=runtime.runtime_name).observe(
+                max(0.0, elapsed)
+            )
+        VM_CREATE_REQUESTS_TOTAL.labels(profile=profile.name, outcome="accepted_pool").inc()
+        _schedule_background_task(
+            background_tasks,
+            replenish_pool_once(session_factory, runtime, settings),
+        )
+        return VmAcceptedResponse(
+            id=vm.id,
+            status=vm.status,
+            status_url=_status_url(settings.api_prefix, vm.id),
+            created_at=vm.created_at,
+            runtime_mode=runtime.runtime_name,
+            is_simulated=runtime.is_simulated,
+        )
 
     selected_host = await reserve_host_for_vm(
         db,
