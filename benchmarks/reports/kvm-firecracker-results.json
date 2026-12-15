@@ -1,0 +1,58 @@
+{
+  "environment": {
+    "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "kernel": "6.18.33.2-microsoft-standard-WSL2",
+    "cpu_count": 16,
+    "hostname": "HP-Omen",
+    "firecracker_version": "Firecracker v1.18.0",
+    "image": "python-slim-v1:1.0.0",
+    "profile": "small (1 vCPU, 256 MiB RAM)"
+  },
+  "cold_boot_to_vsock_ready_ms": {
+    "sample_count": 100,
+    "failure_count": 0,
+    "min_ms": 1394.99,
+    "p50_ms": 1498.34,
+    "p95_ms": 2068.81,
+    "p99_ms": 2283.1,
+    "max_ms": 2298.66
+  },
+  "vsock_exec_python_hello_ms": {
+    "sample_count": 100,
+    "failure_count": 0,
+    "min_ms": 14.68,
+    "p50_ms": 19.51,
+    "p95_ms": 30.67,
+    "p99_ms": 52.88,
+    "max_ms": 608.19
+  },
+  "vm_stop_cleanup_ms": {
+    "sample_count": 100,
+    "failure_count": 0,
+    "min_ms": 43.88,
+    "p50_ms": 76.79,
+    "p95_ms": 83.25,
+    "p99_ms": 84.71,
+    "max_ms": 85.96
+  },
+  "snapshot_experiment": {
+    "snapshot_create_ms": {
+      "sample_count": 1,
+      "failure_count": 0,
+      "min_ms": 460.53,
+      "p50_ms": 460.53,
+      "p95_ms": 460.53,
+      "p99_ms": 460.53,
+      "max_ms": 460.53
+    },
+    "snapshot_restore_ms": {
+      "sample_count": 24,
+      "failure_count": 1,
+      "min_ms": 21.99,
+      "p50_ms": 25.69,
+      "p95_ms": 30.67,
+      "p99_ms": 34.69,
+      "max_ms": 35.78
+    }
+  }
+}
