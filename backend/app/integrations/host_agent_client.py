@@ -140,13 +140,19 @@ class HostAgentClient:
             body=body,
             request_id=request_id,
         )
-        async with self._build_client(http_timeout=http_timeout) as client:
-            return await client.request(
-                method=method,
-                url=path,
-                content=body if body else None,
-                headers=headers,
-            )
+        try:
+            async with self._build_client(http_timeout=http_timeout) as client:
+                return await client.request(
+                    method=method,
+                    url=path,
+                    content=body if body else None,
+                    headers=headers,
+                )
+        except ssl.SSLError as exc:
+            # Post-handshake TLS 1.3 alerts on Linux/OpenSSL 3 can surface outside httpx.HTTPError
+            raise httpx.ConnectError(
+                f"TLS/mTLS verification failed ({type(exc).__name__})"
+            ) from exc
 
     async def health(self, *, request_id: str | None = None) -> dict[str, Any]:
         """Query the Host Agent health summary."""
