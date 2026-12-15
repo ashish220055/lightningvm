@@ -26,6 +26,7 @@ from app.integrations.vm_runtime import (
 )
 from app.modules.audit.service import record_audit_event
 from app.modules.metrics.service import VM_CREATE_REQUESTS_TOTAL, VM_PROVISIONING_DURATION
+from app.modules.scheduler.service import release_vm_capacity, reserve_host_for_vm
 from app.modules.usage.service import enforce_vm_creation_quota
 from app.modules.vm_images.service import resolve_enabled_image
 from app.modules.vm_profiles.service import resolve_enabled_profile
@@ -69,6 +70,7 @@ def _to_detail_response(vm: Vm, runtime: VMRuntimeAdapter) -> VmDetailResponse:
         status=vm.status,
         profile=vm.profile.name,
         image=f"{vm.image.name}:{vm.image.version}",
+        host_id=vm.host_id,
         host_vm_id=vm.host_vm_id,
         requested_at=vm.requested_at,
         provisioning_started_at=vm.provisioning_started_at,
@@ -237,6 +239,7 @@ async def _handle_provisioning_failure(
                         "is_simulated": runtime.is_simulated,
                     },
                 )
+                await release_vm_capacity(db, vm_id=vm.id)
                 await db.commit()
 
 
@@ -284,6 +287,7 @@ async def stop_vm_async(
                     "is_simulated": result.is_simulated,
                 },
             )
+            await release_vm_capacity(db, vm_id=vm.id)
             await db.commit()
 
 
@@ -387,6 +391,15 @@ async def create_vm_request(
             )
         raise
 
+    selected_host = await reserve_host_for_vm(
+        db,
+        vm=vm,
+        vcpu=profile.vcpu,
+        memory_mb=profile.memory_mb,
+        settings=settings,
+        is_simulated_runtime=runtime.is_simulated,
+    )
+
     db.add(
         VmEvent(
             vm_id=vm.id,
@@ -397,6 +410,7 @@ async def create_vm_request(
                 "profile": profile.name,
                 "image": f"{image.name}:{image.version}",
                 "ttl_seconds": ttl_seconds,
+                "host_id": str(selected_host.id),
                 "runtime_mode": runtime.runtime_name,
                 "is_simulated": runtime.is_simulated,
             },

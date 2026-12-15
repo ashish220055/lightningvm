@@ -24,6 +24,8 @@ from app.modules.executions.router import router as executions_router
 from app.modules.hosts.router import router as hosts_router
 from app.modules.metrics.router import router as metrics_router
 from app.modules.metrics.service import CONTROL_PLANE_BUILD_INFO
+from app.modules.scheduler.workers import run_expiry_loop, run_reconciliation_loop
+from app.modules.usage.router import router as usage_router
 from app.modules.users.router import router as users_router
 from app.modules.vm_images.router import router as vm_images_router
 from app.modules.vm_profiles.router import router as vm_profiles_router
@@ -79,9 +81,34 @@ def create_app(
                 "api_prefix": resolved_settings.api_prefix,
             },
         )
+        worker_tasks: list[asyncio.Task[None]] = []
+        if resolved_settings.enable_background_workers:
+            worker_tasks.append(
+                asyncio.create_task(
+                    run_expiry_loop(
+                        session_factory,
+                        runtime,
+                        resolved_settings.expiry_worker_interval_seconds,
+                    )
+                )
+            )
+            worker_tasks.append(
+                asyncio.create_task(
+                    run_reconciliation_loop(
+                        session_factory,
+                        runtime,
+                        resolved_settings,
+                        resolved_settings.reconciler_worker_interval_seconds,
+                    )
+                )
+            )
         try:
             yield
         finally:
+            for worker in worker_tasks:
+                worker.cancel()
+            if worker_tasks:
+                await asyncio.gather(*worker_tasks, return_exceptions=True)
             if background_tasks:
                 pending = list(background_tasks)
                 for task in pending:
@@ -124,6 +151,7 @@ def create_app(
     api_v1_router.include_router(vm_images_router)
     api_v1_router.include_router(vms_router)
     api_v1_router.include_router(executions_router)
+    api_v1_router.include_router(usage_router)
     application.include_router(api_v1_router)
 
     return application

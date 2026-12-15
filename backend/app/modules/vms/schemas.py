@@ -33,6 +33,7 @@ class VmDetailResponse(BaseModel):
     status: str
     profile: str
     image: str
+    host_id: UUID | None
     host_vm_id: str | None
     requested_at: datetime
     provisioning_started_at: datetime | None
