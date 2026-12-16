@@ -10,49 +10,69 @@
   },
   "cold_boot_to_vsock_ready_ms": {
     "sample_count": 100,
+    "success_count": 100,
     "failure_count": 0,
-    "min_ms": 1396.62,
-    "p50_ms": 1471.1,
-    "p95_ms": 1802.8,
-    "p99_ms": 2212.58,
-    "max_ms": 2509.97
+    "failure_rate_pct": 0.0,
+    "concurrency": 1,
+    "min_ms": 1318.73,
+    "avg_ms": 1445.95,
+    "p50_ms": 1387.33,
+    "p95_ms": 1828.3,
+    "p99_ms": 2330.89,
+    "max_ms": 2655.55
   },
   "vsock_exec_python_hello_ms": {
     "sample_count": 100,
+    "success_count": 100,
     "failure_count": 0,
-    "min_ms": 14.35,
-    "p50_ms": 18.78,
-    "p95_ms": 27.37,
-    "p99_ms": 35.65,
-    "max_ms": 407.94
+    "failure_rate_pct": 0.0,
+    "concurrency": 1,
+    "min_ms": 14.02,
+    "avg_ms": 19.93,
+    "p50_ms": 19.39,
+    "p95_ms": 27.69,
+    "p99_ms": 37.32,
+    "max_ms": 37.46
   },
   "vm_stop_cleanup_ms": {
     "sample_count": 100,
+    "success_count": 100,
     "failure_count": 0,
-    "min_ms": 43.28,
-    "p50_ms": 76.99,
-    "p95_ms": 82.57,
-    "p99_ms": 100.7,
-    "max_ms": 126.44
+    "failure_rate_pct": 0.0,
+    "concurrency": 1,
+    "min_ms": 42.48,
+    "avg_ms": 70.84,
+    "p50_ms": 75.64,
+    "p95_ms": 82.4,
+    "p99_ms": 126.83,
+    "max_ms": 127.73
   },
   "snapshot_experiment": {
     "snapshot_create_ms": {
       "sample_count": 1,
+      "success_count": 1,
       "failure_count": 0,
-      "min_ms": 376.42,
-      "p50_ms": 376.42,
-      "p95_ms": 376.42,
-      "p99_ms": 376.42,
-      "max_ms": 376.42
+      "failure_rate_pct": 0.0,
+      "concurrency": 1,
+      "min_ms": 346.13,
+      "avg_ms": 346.13,
+      "p50_ms": 346.13,
+      "p95_ms": 346.13,
+      "p99_ms": 346.13,
+      "max_ms": 346.13
     },
     "snapshot_restore_ms": {
-      "sample_count": 25,
+      "sample_count": 100,
+      "success_count": 100,
       "failure_count": 0,
-      "min_ms": 22.7,
-      "p50_ms": 25.35,
-      "p95_ms": 33.22,
-      "p99_ms": 35.69,
-      "max_ms": 36.33
+      "failure_rate_pct": 0.0,
+      "concurrency": 1,
+      "min_ms": 19.5,
+      "avg_ms": 25.08,
+      "p50_ms": 24.46,
+      "p95_ms": 30.68,
+      "p99_ms": 32.64,
+      "max_ms": 33.74
     }
   }
 }

@@ -30,8 +30,40 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "host-agent"))
 
 from app.config import HostAgentSettings  # noqa: E402
+
+HostAgentSettings.model_config["env_file"] = ".env"
 from app.kvm import probe_kvm_capabilities  # noqa: E402
 from app.main import create_agent_app  # noqa: E402
+from app.security import compute_request_signature  # noqa: E402
+
+
+def _signed_headers(
+    *,
+    method: str,
+    path: str,
+    body: bytes,
+    bearer_token: str,
+    hmac_secret: str,
+    request_id: str,
+) -> dict[str, str]:
+    ts = str(int(time.time()))
+    nonce = uuid4().hex
+    sig = compute_request_signature(
+        hmac_secret=hmac_secret,
+        method=method,
+        path=path,
+        timestamp=ts,
+        nonce=nonce,
+        body=body,
+    )
+    return {
+        "Authorization": f"Bearer {bearer_token}",
+        "X-Request-ID": request_id,
+        "X-Request-Timestamp": ts,
+        "X-Request-Nonce": nonce,
+        "X-Request-Signature": sig,
+        "Content-Type": "application/json",
+    }
 
 
 def _unix_http_request(
@@ -58,10 +90,17 @@ def _percentile(sorted_values: list[float], pct: float) -> float:
 
 def _summarize(values: list[float], failures: int = 0) -> dict[str, object]:
     ordered = sorted(values)
+    total = len(ordered) + failures
+    avg_val = round(sum(ordered) / len(ordered), 2) if ordered else None
+    fail_rate = round((failures / total) * 100.0, 2) if total > 0 else 0.0
     return {
-        "sample_count": len(ordered),
+        "sample_count": total,
+        "success_count": len(ordered),
         "failure_count": failures,
+        "failure_rate_pct": fail_rate,
+        "concurrency": 1,
         "min_ms": round(ordered[0], 2) if ordered else None,
+        "avg_ms": avg_val,
         "p50_ms": round(_percentile(ordered, 50), 2) if ordered else None,
         "p95_ms": round(_percentile(ordered, 95), 2) if ordered else None,
         "p99_ms": round(_percentile(ordered, 99), 2) if ordered else None,
@@ -237,7 +276,7 @@ def main() -> int:
     parser.add_argument(
         "--snapshot-samples",
         type=int,
-        default=25,
+        default=100,
         help="Snapshot restore sample count",
     )
     parser.add_argument(
@@ -267,26 +306,27 @@ def main() -> int:
     failures = 0
 
     with tempfile.TemporaryDirectory(prefix="lvm-bench-") as raw_dir:
+        hmac_secret = "bench-hmac-secret-32-chars-minimum"
         settings = HostAgentSettings(
+            _env_file=None,
             enable_control_plane_sync=False,
             shared_token="bench-host-token",
+            hmac_secret=hmac_secret,
+            require_replay_protection=False,
             firecracker_bin=fc_bin,
             images_dir=images_dir,
             workspaces_dir=Path(raw_dir) / "ws",
             guest_ready_timeout_seconds=15.0,
             require_manifest_digest_match=True,
         )
-        auth = {"Authorization": "Bearer bench-host-token"}
         with TestClient(create_agent_app(settings)) as client:
             for _ in range(args.samples):
                 vm_id = str(uuid4())
                 host_vm_id: str | None = None
                 try:
                     t0 = time.perf_counter()
-                    create_res = client.post(
-                        "/vms",
-                        headers=auth,
-                        json={
+                    create_body = json.dumps(
+                        {
                             "vm_id": vm_id,
                             "request_id": f"bench-{vm_id}",
                             "profile_name": "small",
@@ -297,7 +337,19 @@ def main() -> int:
                             "image_version": image_entry["version"],
                             "kernel_digest": image_entry["kernel_digest"],
                             "rootfs_digest": image_entry["rootfs_digest"],
-                        },
+                        }
+                    ).encode("utf-8")
+                    create_res = client.post(
+                        "/vms",
+                        content=create_body,
+                        headers=_signed_headers(
+                            method="POST",
+                            path="/vms",
+                            body=create_body,
+                            bearer_token="bench-host-token",
+                            hmac_secret=hmac_secret,
+                            request_id=f"bench-create-{vm_id}",
+                        ),
                     )
                     if create_res.status_code >= 300:
                         raise RuntimeError(f"create failed: {create_res.text}")
@@ -305,15 +357,27 @@ def main() -> int:
                     host_vm_id = create_res.json()["host_vm_id"]
 
                     t_ex = time.perf_counter()
-                    ex_res = client.post(
-                        f"/vms/{host_vm_id}/executions",
-                        headers=auth,
-                        json={
-                            "execution_id": str(uuid4()),
+                    ex_id = str(uuid4())
+                    exec_path = f"/vms/{host_vm_id}/executions"
+                    exec_body = json.dumps(
+                        {
+                            "execution_id": ex_id,
                             "command": "python3 -c \"print('bench')\"",
                             "timeout_seconds": 10,
                             "max_output_bytes": 65536,
-                        },
+                        }
+                    ).encode("utf-8")
+                    ex_res = client.post(
+                        exec_path,
+                        content=exec_body,
+                        headers=_signed_headers(
+                            method="POST",
+                            path=exec_path,
+                            body=exec_body,
+                            bearer_token="bench-host-token",
+                            hmac_secret=hmac_secret,
+                            request_id=f"bench-exec-{ex_id}",
+                        ),
                     )
                     if ex_res.status_code >= 300 or ex_res.json().get("exit_code") != 0:
                         raise RuntimeError(f"exec failed: {ex_res.text}")
@@ -323,7 +387,18 @@ def main() -> int:
                 finally:
                     if host_vm_id:
                         t_stop = time.perf_counter()
-                        client.delete(f"/vms/{host_vm_id}", headers=auth)
+                        del_path = f"/vms/{host_vm_id}"
+                        client.delete(
+                            del_path,
+                            headers=_signed_headers(
+                                method="DELETE",
+                                path=del_path,
+                                body=b"",
+                                bearer_token="bench-host-token",
+                                hmac_secret=hmac_secret,
+                                request_id=f"bench-del-{vm_id}",
+                            ),
+                        )
                         stop_ms.append((time.perf_counter() - t_stop) * 1000.0)
 
     snap_results = _run_snapshot_experiment(

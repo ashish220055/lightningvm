@@ -1,18 +1,41 @@
 {
   "control_plane_prewarmed_checkout_ready_ms": {
     "sample_count": 100,
-    "min_ms": 21.6,
-    "p50_ms": 33.78,
-    "p95_ms": 55.89,
-    "p99_ms": 73.5,
-    "max_ms": 76.85
+    "success_count": 100,
+    "failure_count": 0,
+    "failure_rate_pct": 0.0,
+    "concurrency": 1,
+    "min_ms": 22.19,
+    "avg_ms": 36.53,
+    "p50_ms": 35.6,
+    "p95_ms": 54.71,
+    "p99_ms": 73.63,
+    "max_ms": 92.12
   },
   "control_plane_cold_accept_only_ms": {
     "sample_count": 100,
-    "min_ms": 20.22,
-    "p50_ms": 26.19,
-    "p95_ms": 34.08,
-    "p99_ms": 57.42,
-    "max_ms": 89.58
+    "success_count": 100,
+    "failure_count": 0,
+    "failure_rate_pct": 0.0,
+    "concurrency": 1,
+    "min_ms": 22.32,
+    "avg_ms": 26.56,
+    "p50_ms": 25.14,
+    "p95_ms": 30.88,
+    "p99_ms": 39.33,
+    "max_ms": 109.72
+  },
+  "control_plane_scheduling_ms": {
+    "sample_count": 100,
+    "success_count": 100,
+    "failure_count": 0,
+    "failure_rate_pct": 0.0,
+    "concurrency": 1,
+    "min_ms": 13.56,
+    "avg_ms": 17.1,
+    "p50_ms": 15.73,
+    "p95_ms": 19.63,
+    "p99_ms": 29.15,
+    "max_ms": 98.61
   }
 }

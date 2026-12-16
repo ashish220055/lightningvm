@@ -6,7 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-16
+
 ### Added
+- **v1.0.0 Release Verification, Benchmarks & Documentation:**
+  - Verified live external E2E user journey (Chrome + REST + API key + `wss://lightningvm.duckdns.org/api/v1/ws/vms` + Swagger UI), failure/failover recovery (`503 NO_CAPACITY_AVAILABLE` when offline, TTL expiry cleanup, orphan reconciliation, service restart recovery), and security boundary enforcement.
+  - Completed 100-sample benchmarks across local `/dev/kvm` (`1387.33 ms` p50 cold boot, `24.46 ms` p50 snapshot restore across 100/100 samples, `19.39 ms` p50 vsock exec), Control Plane pool (`35.60 ms` p50 checkout, `15.73 ms` p50 scheduling), and live hybrid WAN (`2456.20 ms` p50 server guest-ready, `0.0%` failure rate across 100 samples), plus [`benchmarks/scripts/benchmark_hybrid_deployment.py`](benchmarks/scripts/benchmark_hybrid_deployment.py).
+  - Updated [`docs/threat_model.md`](docs/threat_model.md) with verified v1.0 security controls & honest limitations, expanded [`README.md`](README.md) with live dashboard screenshots (`docs/screenshots/`) and architecture/ops/troubleshooting guides, and added [`docs/demo_script.md`](docs/demo_script.md).
 - **Hybrid Public Demo Release (Stages 1–9):**
   - Deployed Public Control Plane on AWS EC2 `t4g.small` (`aarch64` ARM64, `https://lightningvm.duckdns.org`) via Caddy + Docker Compose, paired over WireGuard (`wg0`) with mTLS + HMAC-SHA256 to a local WSL2 Ubuntu 24.04 `/dev/kvm` Firecracker `v1.18.0` node.
   - Added WireGuard-only `:8443` mTLS listener, bounded request body (`2MB`) + backend proxy timeouts, and explicit `404` edge blocking on `/internal/*` and `/metrics*` in `infra/deploy/Caddyfile`.

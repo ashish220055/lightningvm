@@ -38,11 +38,19 @@ def _percentile(sorted_values: list[float], pct: float) -> float:
     return sorted_values[lo] + (sorted_values[hi] - sorted_values[lo]) * (rank - lo)
 
 
-def _summarize(values: list[float]) -> dict[str, object]:
+def _summarize(values: list[float], failures: int = 0) -> dict[str, object]:
     ordered = sorted(values)
+    total = len(ordered) + failures
+    avg_val = round(sum(ordered) / len(ordered), 2) if ordered else None
+    fail_rate = round((failures / total) * 100.0, 2) if total > 0 else 0.0
     return {
-        "sample_count": len(ordered),
+        "sample_count": total,
+        "success_count": len(ordered),
+        "failure_count": failures,
+        "failure_rate_pct": fail_rate,
+        "concurrency": 1,
         "min_ms": round(ordered[0], 2) if ordered else None,
+        "avg_ms": avg_val,
         "p50_ms": round(_percentile(ordered, 50), 2) if ordered else None,
         "p95_ms": round(_percentile(ordered, 95), 2) if ordered else None,
         "p99_ms": round(_percentile(ordered, 99), 2) if ordered else None,
@@ -68,6 +76,10 @@ async def run_pool_benchmark(samples: int) -> dict[str, object]:
 
     pool_checkout_ms: list[float] = []
     cold_api_ms: list[float] = []
+    cold_sched_ms: list[float] = []
+
+    if settings.database_url.endswith("/lightningvm") and "localhost" not in settings.database_url:
+        raise RuntimeError("Refusing to truncate production database")
 
     async with app.router.lifespan_context(app):
         session_factory = app.state.db_session_factory
@@ -133,6 +145,19 @@ async def run_pool_benchmark(samples: int) -> dict[str, object]:
                 cold_api_ms.append(elapsed_ms)
                 if app.state.background_tasks:
                     await asyncio.gather(*list(app.state.background_tasks), return_exceptions=True)
+                if app.state.background_tasks:
+                    await asyncio.gather(*list(app.state.background_tasks), return_exceptions=True)
+                detail_res = await client.get(f"/api/v1/vms/{res.json()['id']}", headers=headers)
+                if detail_res.status_code == 200:
+                    d_json = detail_res.json()
+                    if d_json.get("requested_at") and d_json.get("provisioning_started_at"):
+                        from datetime import datetime
+
+                        req_t = datetime.fromisoformat(d_json["requested_at"].replace("Z", "+00:00"))
+                        sched_t = datetime.fromisoformat(
+                            d_json["provisioning_started_at"].replace("Z", "+00:00")
+                        )
+                        cold_sched_ms.append(max(0.0, (sched_t - req_t).total_seconds() * 1000.0))
                 await client.delete(f"/api/v1/vms/{res.json()['id']}", headers=headers)
                 if app.state.background_tasks:
                     await asyncio.gather(*list(app.state.background_tasks), return_exceptions=True)
@@ -144,6 +169,7 @@ async def run_pool_benchmark(samples: int) -> dict[str, object]:
     return {
         "control_plane_prewarmed_checkout_ready_ms": _summarize(pool_checkout_ms),
         "control_plane_cold_accept_only_ms": _summarize(cold_api_ms),
+        "control_plane_scheduling_ms": _summarize(cold_sched_ms),
     }
 
 

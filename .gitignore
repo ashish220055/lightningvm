@@ -84,3 +84,6 @@ infra/grafana/data/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Personal / non-repo notes
+docs/interview_preparation.md

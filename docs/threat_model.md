@@ -68,3 +68,22 @@
 3. **Production Deployment Verification:**
    - Confirm `/internal/*`, PostgreSQL `5432`, Redis `6379`, and Host Agent `8090` are NOT exposed on public network interfaces (`ss -tulpn` / external port scan).
    - Confirm `/health/ready` returns `200` without leaking DSNs and simulated `MockRuntimeAdapter` is disabled (`VM_RUNTIME=firecracker`).
+
+---
+
+## 4. Verified Controls & Outstanding Limitations (v1.0 Security Audit Summary)
+
+### Verified Controls (Tested on Deployed Infrastructure & Automated Suites)
+- **Edge & Port Isolation:** Verified externally that ports `3000`, `5432`, `6379`, `8000`, `8090`, `8443`, and `9090` are closed on `16.179.219.20`; Caddy returns `404` on `/internal/*` and `/metrics*`.
+- **WireGuard + Mutual TLS (`CERT_REQUIRED`):** Verified over `wg0` (`10.80.0.1` ↔ `10.80.0.2:8090`) that requests without a client certificate fail TLS handshake (`000`), while valid mTLS without valid auth or HMAC signature returns `401`. Live `:8443` listener uses `strict_sni_host` (`control-plane.internal`) + client cert verification.
+- **Per-Host Credentials & Replay Protection:** `host_agent_credentials` enforces one-time bootstrap exchange, HMAC-hashed storage, `host_id` / `agent_identity` binding (`host.impersonation_denied`), HMAC-SHA256 signing, `±60s` timestamp drift, and fail-closed Redis `SET NX` nonce tracking (`NONCE_REPLAYED`).
+- **Idempotency & Authorization:** Verified duplicate `Idempotency-Key` deduplication and `409 IDEMPOTENCY_CONFLICT`, `401` on invalid/revoked API keys, and cross-user `403` denial with persisted `vm.access_denied` / `execution.access_denied` audit records.
+- **Guest Isolation & Socket Hygiene:** Live Firecracker `v1.18.0` guest execution verified `0` host secret env vars (`ENV_SECRETS []`), no `/etc/lightningvm` mount (`False`), `1` vCPU, `~236 MiB` visible RAM, blocked outbound & host networking (`OSError` on `1.1.1.1:80` and `10.80.0.1:8443`), timeout enforcement (`timed_out`), bounded command (`413`) and stdout truncation (`65536` bytes). Host directories `/var/lib/lightningvm/workspaces` and `/etc/wireguard` verified `0700`; per-VM workspaces enforce `0o700`.
+- **Logs & Auditing:** `0` leaked secret values found across EC2 `docker compose logs` and WSL2 `journalctl -u lightningvm-host-agent`; append-only `audit_logs` active in PostgreSQL.
+
+### Unverified Controls, Limitations & Outstanding Risks
+1. **No Firecracker `jailer` / Per-VM Cgroup Slices:** Host Agent launches `/usr/local/bin/firecracker` under restricted service user `lightningvm-agent` with `0700` per-VM workspaces, **not** inside Firecracker's `jailer` chroot + seccomp + per-VM cgroup hierarchy. A hypervisor escape would gain access as `lightningvm-agent` across co-resident VMs on the same compute host.
+2. **No Dedicated Per-VM Network Namespaces / TAP Egress Firewalling:** Guest VMs simply have **no** TAP network interface configured (`AF_VSOCK`-only), which provides strong default network isolation without firewall drift, but future outbound-enabled profiles would require explicit TAP/netns/iptables isolation.
+3. **WSL2 KVM Compute Node:** The live demo compute node runs on WSL2 Ubuntu 24.04 (`6.18.33.2-microsoft-standard-WSL2`) rather than bare-metal Ubuntu Server 24.04; nested/WSL virtualization behavior differs from dedicated hardware servers.
+4. **No Independent Penetration Test:** LightningVM has been verified by self-authored automated tests and live probes, not an independent third-party security audit.
+5. **Single-Region / Single-EBS Backups:** PostgreSQL backups live on the EC2 control-plane disk (`/var/backups/lightningvm`), so EBS volume loss would destroy backup copies without off-host replication.
